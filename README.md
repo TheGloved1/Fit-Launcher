@@ -44,8 +44,8 @@ If you want to run the launcher in development mode, follow these steps:
 4. Run the dev command:
 
 ```bash
-npm install
-npm run tauri dev
+bun install
+bun run tauri dev
 ```
 
 ### Building from Source on Windows
@@ -58,12 +58,12 @@ If you'd like to build Fit Launcher yourself, follow these steps:
 4. Download and extract [aria2c.exe](https://github.com/mokurin000/aria2c-windows-hide-console/releases/) to `src-tauri/binaries/aria2c-x86_64-pc-windows-msvc.exe`.
 5. Run this to build the binary:
 ```pwsh
-cd src-tauri; cargo build --release -p fit-launcher-automation 2>&1 | Select-Object -Last 5; Copy-Item -Force "target\release\FitLauncherService.exe" "binaries\FitLauncherService-x86_64-pc-windows-msvc.exe"
+cd src-tauri; cargo build --release -p fit-launcher-automation --features windows 2>&1 | Select-Object -Last 5; Copy-Item -Force "target\release\FitLauncherService.exe" "binaries\FitLauncherService-x86_64-pc-windows-msvc.exe"
 ```
 6. Run the build command:
 
 ```bash
-npm run tauri build
+bun run tauri build
 ```
 
 ### Building on Linux
@@ -79,7 +79,7 @@ If you're on a Debian-based distro (Ubuntu, Pop!\_OS, Linux Mint, etc...), Fedor
 ```bash
 chmod +x install_deps.sh
 ./install_deps.sh
-npm run tauri dev
+bun run tauri dev
 ```
 
 This works for both fish and bash !
@@ -112,14 +112,49 @@ fnm default --lts
 Install node.js dependencies:
 
 ```bash
-npm install
+bun install
 ```
 
 Build the project:
 
 ```bash
-npm run tauri dev # development mode
+bun run tauri dev # development mode
 ```
+
+### Linux-native game launching
+
+Fit Launcher keeps native Linux, Wine, Proton, and umu launch profiles per
+game. Optional Gamescope, MangoHud, and GameMode layers can be enabled from
+the game card; missing tools are reported without preventing native launches.
+Wine prefixes are stored per game and runtime helpers such as WineCFG and
+WineBoot are available from Settings → Linux Runtimes & Steam.
+
+Games can be added to Steam as non-Steam shortcuts. When Steam's local
+SteamClient API is available, Fit Launcher creates or updates the shortcut
+directly. Otherwise it creates an owned desktop wrapper and opens Steam's Add
+Non-Steam Game flow. The Settings page shows the Steam API state and can enable
+the one-time CEF debugging flag needed after restarting Steam.
+
+Desktop entries and Steam wrappers use the registered protocol routes:
+
+```text
+fitlauncher://launch/<game-id>
+fitlauncher://open/library
+fitlauncher://open/settings/runtime
+```
+
+Useful Linux verification commands after building a bundle:
+
+```bash
+bun run typecheck
+bun run lint
+bun run validate:linux-bundle
+CARGO_BUILD_JOBS=1 bun run tauri build --config src-tauri/tauri.linux.conf.json
+```
+
+Linux CI also runs the full Cargo workspace tests, Clippy with warnings
+denied, binding drift checks, and Debian package install/reinstall/removal
+smoke tests.
 
 ## Create your own themes !
 Now you can even customize the launcher to your liking, you can go check the tutorial on how to create a theme in doc/theme_creation.md
@@ -154,8 +189,7 @@ Got questions or want to hang out with our users? Join us on Discord! Big thanks
 
 Enjoy your games with Fit Launcher!
 
-## TODO List 
+## TODO List
 
-- **Better Cross-Platform Compatibility**: Improve compatibility across different operating systems.
 - **Filtering by Genres and Sizes**: Implement filters to sort games by genres and file sizes.
 - **Control CPU Usage**: Allow the user to limit the CPU usage of the setup.

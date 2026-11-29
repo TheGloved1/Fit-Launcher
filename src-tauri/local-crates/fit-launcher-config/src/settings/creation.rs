@@ -11,6 +11,10 @@ pub struct InstallationSettings {
     pub two_gb_limit: bool,
     pub directx_install: bool,
     pub microsoftcpp_install: bool,
+    #[serde(default)]
+    pub auto_add_to_steam: bool,
+    #[serde(default)]
+    pub runtime_directory: Option<String>,
 }
 
 impl Default for InstallationSettings {
@@ -21,6 +25,8 @@ impl Default for InstallationSettings {
             two_gb_limit: true,
             directx_install: true,
             microsoftcpp_install: true,
+            auto_add_to_steam: false,
+            runtime_directory: None,
         }
     }
 }

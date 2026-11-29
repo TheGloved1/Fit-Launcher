@@ -311,7 +311,7 @@ pub async fn clear_all_cache(app: tauri::AppHandle) -> Result<(), SettingsConfig
     _ = spawn_blocking({
         let handle = app.clone();
         move || {
-            for webview in handle.webviews().values() {
+            for webview in handle.webview_windows().values() {
                 let _ = webview.clear_all_browsing_data();
             }
         }
@@ -400,35 +400,53 @@ pub fn open_logs_directory() -> Result<(), String> {
         .join("com.fitlauncher.carrotrub")
         .join("logs");
 
-    // Detect OS
-    if cfg!(target_os = "windows") {
-        match std::process::Command::new("explorer").arg(path).spawn() {
-            Ok(child) => {
-                info!("file explorer started with PID: {}", child.id());
-            }
-            Err(e) => {
-                error!("Failed to start file explorer: {}", e);
-            }
-        }
-    } else if cfg!(target_os = "macos") {
-        match std::process::Command::new("open").arg(path).spawn() {
-            Ok(child) => {
-                info!("file explorer started with PID: {}", child.id());
-            }
-            Err(e) => {
-                error!("Failed to start file explorer: {}", e);
-            }
-        }
-    } else {
-        match std::process::Command::new("xdg-open").arg(path).spawn() {
-            Ok(child) => {
-                info!("file explorer started with PID: {}", child.id());
-            }
-            Err(e) => {
-                error!("Failed to start file explorer: {}", e);
-            }
-        }
-    }
-
+    let child = std::process::Command::new(logs_opener())
+        .arg(path)
+        .spawn()
+        .map_err(|error| {
+            let message = format!("Failed to open logs directory: {error}");
+            error!("{message}");
+            message
+        })?;
+    info!("file explorer started with PID: {}", child.id());
     Ok(())
+}
+
+fn logs_opener() -> &'static str {
+    if cfg!(target_os = "windows") {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    }
+}
+
+#[tauri::command]
+#[specta]
+pub fn read_recent_log() -> Result<String, String> {
+    let path = BaseDirs::new()
+        .ok_or_else(|| "Could not determine base directories".to_string())?
+        .config_dir()
+        .join("com.fitlauncher.carrotrub")
+        .join("logs")
+        .join("app.log");
+    let content = fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let start = content
+        .char_indices()
+        .rev()
+        .nth(16_000)
+        .map(|(index, _)| index)
+        .unwrap_or(0);
+    Ok(fit_launcher_runtime::redact_text(&content[start..]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::logs_opener;
+
+    #[test]
+    fn logs_opener_is_defined_for_the_current_platform() {
+        assert!(!logs_opener().is_empty());
+    }
 }

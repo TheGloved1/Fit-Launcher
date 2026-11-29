@@ -1,5 +1,7 @@
+use std::io::Read;
 use std::path::PathBuf;
 
+#[cfg(windows)]
 use fit_launcher_scraping::db::extract_slug;
 use fit_launcher_scraping::structs::Game;
 use tauri::async_runtime::spawn_blocking;
@@ -8,6 +10,31 @@ use tracing::error;
 use uuid::Uuid;
 
 use crate::InstallationError;
+use crate::backend::{InstallationRequest, prepare_installation};
+
+const INSTALLER_LOG_LIMIT: usize = 64 * 1024;
+
+fn collect_installer_output<R: Read + Send + 'static>(
+    mut reader: R,
+) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut output = Vec::with_capacity(INSTALLER_LOG_LIMIT.min(8192));
+        let mut buffer = [0_u8; 8192];
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) | Err(_) => break,
+                Ok(bytes_read) => {
+                    let remaining = INSTALLER_LOG_LIMIT.saturating_sub(output.len());
+                    output.extend_from_slice(&buffer[..bytes_read.min(remaining)]);
+                    if output.len() >= INSTALLER_LOG_LIMIT {
+                        break;
+                    }
+                }
+            }
+        }
+        fit_launcher_runtime::redact_text(&String::from_utf8_lossy(&output))
+    })
+}
 
 #[derive(Clone)]
 pub struct InstallationJob {
@@ -21,6 +48,49 @@ pub struct InstallationJob {
 }
 
 impl InstallationJob {
+    fn find_portable_executable(&self) -> Option<PathBuf> {
+        let mut stack = vec![(self.path.clone(), 0_u8)];
+        let mut candidates = Vec::new();
+        while let Some((directory, depth)) = stack.pop() {
+            if depth > 3 {
+                continue;
+            }
+            for entry in std::fs::read_dir(directory).ok()?.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push((path, depth + 1));
+                    continue;
+                }
+                let is_windows_executable = path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"));
+                #[cfg(unix)]
+                let is_native_executable =
+                    std::os::unix::fs::PermissionsExt::mode(&entry.metadata().ok()?.permissions())
+                        & 0o111
+                        != 0;
+                #[cfg(not(unix))]
+                let is_native_executable = false;
+                if is_windows_executable || is_native_executable {
+                    let name = path
+                        .file_stem()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or_default()
+                        .to_lowercase();
+                    if !["setup", "install", "unins", "uninstall", "update"]
+                        .iter()
+                        .any(|excluded| name.contains(excluded))
+                    {
+                        candidates.push(path);
+                    }
+                }
+            }
+        }
+        candidates
+            .sort_by_key(|path| std::cmp::Reverse(path.metadata().map(|m| m.len()).unwrap_or(0)));
+        candidates.into_iter().next()
+    }
+
     /// returns relative path from game installation directory,
     /// to the game main executable or the launcher.
     pub async fn find_main_executable(&self) -> Option<String> {
@@ -81,6 +151,18 @@ impl InstallationJob {
         app_handle: tauri::AppHandle,
         id: Uuid,
     ) -> Result<(), crate::InstallationError> {
+        let prepared_plan = prepare_installation(&InstallationRequest {
+            source_path: self.path.to_string_lossy().into_owned(),
+            destination_path: None,
+            prefix_path: None,
+        })
+        .map_err(|error| InstallationError::IOError(error.to_string()))?;
+        tracing::info!(
+            backend = ?prepared_plan.backend,
+            installer = ?prepared_plan.installer_path,
+            candidates = prepared_plan.candidate_paths.len(),
+            "Prepared installation backend"
+        );
         #[cfg(target_os = "windows")]
         {
             use std::time::Duration;
@@ -357,12 +439,119 @@ impl InstallationJob {
 
         #[cfg(not(target_os = "windows"))]
         {
+            use tauri::Emitter;
             use tracing::info;
 
-            info!("Automated setup installation is not supported on this platform");
-            return Err(InstallationError::IOError(
-                "Automated setup installation is not supported on this platform".to_string(),
-            ));
+            let job_id = id.to_string();
+            let cancel_token = self.cancel_emitter.clone();
+            let _ = app_handle.emit(
+                "setup::hook::started",
+                serde_json::json!({ "id": job_id, "success": true }),
+            );
+
+            if let Some(installer) = prepared_plan.installer_path.as_deref().map(PathBuf::from) {
+                let wine = fit_launcher_runtime::discover_runtimes()
+                    .into_iter()
+                    .find(|runtime| runtime.kind == fit_launcher_runtime::RuntimeKind::Wine)
+                    .ok_or_else(|| {
+                        InstallationError::IOError(
+                            "Windows installer detected, but Wine was not found on PATH"
+                                .to_string(),
+                        )
+                    })?;
+                let prefix = fit_launcher_runtime::default_prefix_path(&id.to_string())
+                    .ok_or_else(|| {
+                        InstallationError::IOError(
+                            "Unable to determine Wine prefix path".to_string(),
+                        )
+                    })?;
+                fit_launcher_runtime::initialize_prefix(&prefix)
+                    .map_err(|error| InstallationError::IOError(error.to_string()))?;
+                let profile = fit_launcher_runtime::LaunchProfile {
+                    executable_path: installer.to_string_lossy().into_owned(),
+                    runtime: fit_launcher_runtime::RuntimeKind::Wine,
+                    runtime_path: Some(wine.executable_path),
+                    prefix_path: Some(prefix.to_string_lossy().into_owned()),
+                    working_directory: installer
+                        .parent()
+                        .map(|path| path.to_string_lossy().into_owned()),
+                    ..Default::default()
+                };
+                let mut child = fit_launcher_runtime::launch_with_output(&profile)
+                    .map_err(|error| InstallationError::IOError(error.to_string()))?;
+                let _ = app_handle.emit("setup::progress::wine_installer", &child.id());
+                let stdout_reader = child.stdout.take().map(collect_installer_output);
+                let stderr_reader = child.stderr.take().map(collect_installer_output);
+                let cancel_for_installer = cancel_token.clone();
+                let installer_result = tokio::task::spawn_blocking(move || {
+                    loop {
+                        if cancel_for_installer.is_cancelled() {
+                            let _ = fit_launcher_runtime::terminate_child_process(&mut child, true);
+                            break Ok(None);
+                        }
+                        match child.try_wait() {
+                            Ok(Some(status)) => break Ok(Some(status)),
+                            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(200)),
+                            Err(error) => break Err(error),
+                        }
+                    }
+                    .map(|status| {
+                        let stdout = stdout_reader
+                            .and_then(|reader| reader.join().ok())
+                            .unwrap_or_default();
+                        let stderr = stderr_reader
+                            .and_then(|reader| reader.join().ok())
+                            .unwrap_or_default();
+                        let output = [stdout, stderr]
+                            .into_iter()
+                            .filter(|text| !text.is_empty())
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        (status, output)
+                    })
+                })
+                .await
+                .map_err(|error| InstallationError::IOError(error.to_string()))?
+                .map_err(|error| InstallationError::IOError(error.to_string()))?;
+                let (status, installer_output) = installer_result;
+                if !installer_output.is_empty() {
+                    let _ = app_handle.emit("setup::progress::installer_log", &installer_output);
+                    tracing::info!(output = %installer_output, "Wine installer output");
+                }
+                let Some(status) = status else {
+                    return Err(InstallationError::IOError(
+                        "Wine installer was cancelled and its process was terminated".to_string(),
+                    ));
+                };
+                if !status.success() {
+                    return Err(InstallationError::IOError(format!(
+                        "Wine installer exited with {status}"
+                    )));
+                }
+            }
+
+            let executable = prepared_plan
+                .candidate_paths
+                .first()
+                .map(PathBuf::from)
+                .or_else(|| self.find_portable_executable())
+                .ok_or_else(|| {
+                    InstallationError::IOError(
+                        "Archive extracted, but no game executable was found".to_string(),
+                    )
+                })?;
+            info!(path = %executable.display(), "Found Linux install executable");
+            let executable_path = executable.to_string_lossy().into_owned();
+            let _ = app_handle.emit("setup::progress::executable", &executable_path);
+            let _ = app_handle.emit(
+                "setup::hook::stopped",
+                serde_json::json!({
+                    "id": id.to_string(),
+                    "success": true,
+                    "install_path": self.path.to_string_lossy()
+                }),
+            );
+            Ok(())
         }
     }
 

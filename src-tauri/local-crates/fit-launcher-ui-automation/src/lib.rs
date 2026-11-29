@@ -5,7 +5,6 @@ pub mod controller_manager;
 pub mod emitter;
 pub mod extraction;
 
-#[cfg(windows)]
 pub mod defender;
 
 pub mod mighty_commands;
@@ -21,6 +20,13 @@ use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 
 pub mod api;
+pub mod backend;
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct QueueStatus {
+    pub queue: Vec<String>,
+    pub active: Option<String>,
+}
 
 pub async fn cancel_safe_sleep(ms: u64, cancel: &CancellationToken) {
     tokio::select! {

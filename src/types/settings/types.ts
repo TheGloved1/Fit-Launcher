@@ -47,6 +47,7 @@ export type GlobalSettingsPart =
   | "global-install"
   | "global-cache"
   | "global-appinfo"
+  | "global-runtime"
   | "global-debrid";
 
 export type DownloadSettingsPart =

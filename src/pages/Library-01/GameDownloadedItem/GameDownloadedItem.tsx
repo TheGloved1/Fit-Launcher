@@ -1,8 +1,8 @@
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, Show, onMount } from "solid-js";
 import { message } from "@tauri-apps/plugin-dialog";
 import { showError } from "../../../helpers/error";
-import { Play, Settings, Info, Trash2, BookmarkPlus } from "lucide-solid";
-import { DownloadedGame, Game, ExecutableInfo, commands } from "../../../bindings";
+import { Play, Settings, Info, Trash2, BookmarkPlus, Gamepad2 } from "lucide-solid";
+import { DownloadedGame, Game, ExecutableInfo, RuntimeInstallation, RuntimeKind, commands } from "../../../bindings";
 import { LibraryApi } from "../../../api/library/api";
 import createBasicChoicePopup from "../../../Pop-Ups/Basic-Choice-PopUp/Basic-Choice-PopUp";
 import { Accessor } from "solid-js";
@@ -29,7 +29,46 @@ export default function GameDownloadedItem(props: {
   const [clicked, setClicked] = createSignal(false);
   const [hoveredGame, setHoveredGame] = createSignal<string | null>(null);
   const [expandedGame, setExpandedGame] = createSignal<string | null>(null);
+  const [runtimeOptions, setRuntimeOptions] = createSignal<RuntimeInstallation[]>([]);
   const navigate = useNavigate();
+
+  const getLaunchProfile = (game: DownloadedGame) => game.launch_profile ?? {
+    arguments: [],
+    environment: [],
+    executable_path: game.executable_info?.executable_path ?? "",
+    game_id: game.game_id || null,
+    gamemode: false,
+    gamescope: false,
+    mangohud: false,
+    prefix_path: null,
+    runtime: "Native" as RuntimeKind,
+    runtime_path: null,
+    working_directory: null,
+  };
+
+  onMount(async () => setRuntimeOptions(await commands.discoverRuntimeInstallations()));
+
+  const configureRuntime = async (game: DownloadedGame, runtime: RuntimeKind) => {
+    const selected = runtimeOptions().find((candidate) => candidate.kind === runtime);
+    const profile = structuredClone(getLaunchProfile(game));
+    profile.runtime = runtime;
+    profile.runtime_path = runtime === "Native" ? null : selected?.executable_path ?? null;
+    if (runtime === "Native") {
+      profile.prefix_path = null;
+    } else if (!profile.prefix_path && game.game_id) {
+      profile.prefix_path = await commands.getDefaultPrefixPath(game.game_id);
+      if (profile.prefix_path) await commands.initializeRuntimePrefix(profile.prefix_path);
+    }
+    const result = await api.updateLaunchProfile(game.game_id, profile);
+    if (result.status === "error") await showError(result.error, "Runtime settings");
+  };
+
+  const configureTool = async (game: DownloadedGame, tool: "gamescope" | "mangohud" | "gamemode") => {
+    const profile = structuredClone(getLaunchProfile(game));
+    profile[tool] = !profile[tool];
+    const result = await api.updateLaunchProfile(game.game_id, profile);
+    if (result.status === "error") await showError(result.error, "Linux launch tools");
+  };
 
   async function handleGameClick(gameTitle: string, gameHref: string) {
     if (!clicked()) {
@@ -72,18 +111,45 @@ export default function GameDownloadedItem(props: {
     });
   };
 
-  const handleStartGame = (path: string) => {
+  const handleStartGame = (game: DownloadedGame) => {
     createBasicChoicePopup({
       infoTitle: "Launch Game",
       infoMessage: "Do you want to launch the game now?",
       action: async () => {
         try {
-          await api.runExecutable(path);
+          const profile = game.launch_profile;
+          if (
+            profile?.executable_path &&
+            (profile.runtime === "Native" || profile.runtime_path)
+          ) {
+            const result = await api.launchProfile(profile);
+            if (result.status === "error") {
+              throw new Error(result.error);
+            }
+          } else {
+            await api.runExecutable(game.executable_info.executable_path);
+          }
         } catch (err) {
           await showError(err, "Error");
         }
       },
     });
+  };
+
+  const addToSteam = async (game: DownloadedGame) => {
+    if (!game.game_id) {
+      await showError("This game has no stable ID yet. Refresh the library first.", "Steam integration");
+      return;
+    }
+    const result = await api.createManagedSteamShortcut(game.game_id, game.title);
+    if (result.status === "error") {
+      await showError(result.error, "Steam integration");
+    } else {
+      const messageText = result.data.startsWith("steam-client:")
+        ? "The game was added directly to Steam's Non-Steam library."
+        : "The Steam handoff was submitted. If Steam was closed or declined the handoff, use Add Non-Steam Game and select the created wrapper.";
+      await message(messageText, { title: "Steam integration", kind: "info" });
+    }
   };
 
   const toggleExpand = (title: string) => {
@@ -185,6 +251,31 @@ export default function GameDownloadedItem(props: {
                       <p class="text-xs text-muted mt-1 truncate">
                         {game.installation_info.output_folder.split(/[\\/]/).pop()}
                       </p>
+                      <select
+                        class="mt-2 w-full rounded border border-secondary-20 bg-background-30 px-2 py-1 text-xs text-muted"
+                        value={getLaunchProfile(game).runtime}
+                        onChange={(event) => configureRuntime(game, event.currentTarget.value as RuntimeKind)}
+                        onClick={(event) => event.stopPropagation()}
+                        title="Launch runtime"
+                      >
+                        <option value="Native">Native Linux</option>
+                        <option value="Wine">Wine</option>
+                        <option value="Proton">Proton</option>
+                        <option value="Umu">umu</option>
+                      </select>
+                      <div class="mt-2 flex flex-wrap gap-1" onClick={(event) => event.stopPropagation()}>
+                        <For each={[
+                          ["gamescope", "Gamescope"],
+                          ["mangohud", "MangoHud"],
+                          ["gamemode", "GameMode"],
+                        ] as const}>{([key, label]) => (
+                          <button
+                            class={`rounded border px-2 py-1 text-[10px] ${getLaunchProfile(game)[key] ? "border-accent bg-accent/15 text-accent" : "border-secondary-20 text-muted"}`}
+                            onClick={() => configureTool(game, key)}
+                            title={`Toggle ${label}`}
+                          >{label}</button>
+                        )}</For>
+                      </div>
                     </div>
 
                     <div class="flex items-center justify-between mt-3">
@@ -204,7 +295,7 @@ export default function GameDownloadedItem(props: {
                           class="p-1.5 rounded-full bg-accent/20 hover:bg-accent/30 text-accent transition-colors"
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleStartGame(game.executable_info.executable_path);
+                            handleStartGame(game);
                           }}
                           title="Play"
                         >
@@ -222,6 +313,16 @@ export default function GameDownloadedItem(props: {
                           title="Add to collection"
                         >
                           <BookmarkPlus class="size-4" />
+                        </button>
+                        <button
+                          class="p-1.5 rounded-full hover:bg-secondary-20 text-muted transition-colors"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            addToSteam(game);
+                          }}
+                          title="Add to Steam"
+                        >
+                          <Gamepad2 class="size-4" />
                         </button>
                         <button
                           class="p-1.5 rounded-full hover:bg-secondary-20 text-muted transition-colors"
@@ -343,7 +444,7 @@ export default function GameDownloadedItem(props: {
                       >
                         <Button size="sm" label="Play Now" icon={<Play class="w-4 h-4" />} onClick={(e) => {
                           e.stopPropagation();
-                          handleStartGame(game.executable_info.executable_path);
+                          handleStartGame(game);
                         }} />
                       </Show>
                     </div>

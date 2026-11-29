@@ -98,10 +98,10 @@ else
 fi
 
 if [ -f package.json ]; then
-    log "Installing npm dependencies"
-    npm install
+    log "Installing Bun dependencies"
+    bun install
 else
-    warn "No package.json found, skipping npm install"
+    warn "No package.json found, skipping Bun install"
 fi
 
 log "All dependencies installed successfully"

@@ -20,6 +20,7 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import { load as loadStore } from '@tauri-apps/plugin-store';
 import { DM } from './api/manager/api';
 import { initRouteObserver } from './services/routeObserver';
+import { registerDeepLinkHandling } from './services/deepLink';
 
 const themeManager = new ThemeManagerApi();
 
@@ -29,10 +30,22 @@ export const pageAbortController = new AbortController();
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 function App(props: { children: number | boolean | Node | JSX.ArrayElement | (string & {}) | null | undefined; }) {
   let cleanupInterval: number | undefined;
-  const history = createMemoryHistory();
+  const memoryHistory = createMemoryHistory();
+  const history = {
+    ...memoryHistory,
+    push: (path: string) => memoryHistory.set({ value: path }),
+  };
 
   onMount(async () => {
     initRouteObserver(history);
+
+    let unlistenDeepLink: (() => void) | undefined;
+    try {
+      unlistenDeepLink = await registerDeepLinkHandling(history);
+    } catch (err) {
+      console.warn('Deep-link integration unavailable:', err);
+    }
+    onCleanup(() => unlistenDeepLink?.());
 
     installerService.start();
 

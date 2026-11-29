@@ -5,6 +5,9 @@ import {
   Game,
   GameCollection,
   InstallationInfo,
+  LaunchProfile,
+  RuntimeInstallation,
+  RunningProcess,
   Result,
 } from "../../bindings";
 
@@ -41,8 +44,12 @@ export class LibraryApi {
     return await commands.createCollection(collectionName, gamesList);
   }
 
-  async addDownloadedGame(game: DownloadedGame): Promise<Result<null, string>> {
+  async addDownloadedGame(game: DownloadedGame): Promise<Result<string, string>> {
     return await commands.addDownloadedGame(game);
+  }
+
+  async updateLaunchProfile(gameId: string, profile: LaunchProfile) {
+    return await commands.updateDownloadedGameLaunchProfile(gameId, profile);
   }
 
   async removeDownloadedGame(gameTitle: string): Promise<Result<null, string>> {
@@ -67,7 +74,35 @@ export class LibraryApi {
   }
 
   async runExecutable(path: string): Promise<void> {
-    return await commands.startExecutable(path);
+    await commands.startExecutable(path);
+  }
+
+  async launchProfile(profile: LaunchProfile): Promise<Result<RunningProcess, string>> {
+    return await commands.launchGameProfile(profile);
+  }
+
+  async discoverRuntimes(): Promise<RuntimeInstallation[]> {
+    return await commands.discoverRuntimeInstallations();
+  }
+
+  async listRunningProcesses() {
+    return await commands.listRunningGameProcesses();
+  }
+
+  async stopProcess(pid: number, force = false) {
+    return await commands.stopGameProcess(pid, force);
+  }
+
+  async listManagedSteamShortcuts() {
+    return await commands.listManagedSteamShortcuts();
+  }
+
+  async removeManagedSteamShortcut(gameId: string) {
+    return await commands.removeManagedSteamShortcut(gameId);
+  }
+
+  async createManagedSteamShortcut(gameId: string, title: string) {
+    return await commands.createManagedSteamShortcut(gameId, title);
   }
 
   async getExecutableInfo(
@@ -120,11 +155,25 @@ export class LibraryApi {
       details: game.details,
       executable_info: executableInfo,
       features: game.features,
+      game_id: "",
       gameplay_features: game.gameplay_features,
       href: game.href,
       img: game.img,
       included_dlcs: game.included_dlcs,
       installation_info: installationInfo,
+      launch_profile: {
+        arguments: [],
+        environment: [],
+        executable_path: "",
+        game_id: null,
+        gamemode: false,
+        gamescope: false,
+        mangohud: false,
+        prefix_path: null,
+        runtime: "Native",
+        runtime_path: null,
+        working_directory: null,
+      },
       magnetlink: game.magnetlink,
       tag: game.tag,
       title: game.title,

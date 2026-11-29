@@ -28,7 +28,8 @@ pub async fn start_app() -> anyhow::Result<()> {
         let specta_builder =
             tauri_specta::Builder::<tauri::Wry>::new().commands(specta_collect_commands!());
 
-        let path = "../src/bindings.ts";
+        let path = std::env::var("FIT_LAUNCHER_BINDINGS_PATH")
+            .unwrap_or_else(|_| "../src/bindings.ts".to_string());
         specta_builder
             .export(
                 Typescript::default()
@@ -36,21 +37,22 @@ pub async fn start_app() -> anyhow::Result<()> {
                     .formatter(|path| {
                         eprintln!(
                             "format: {:?}",
-                            std::process::Command::new(if cfg!(windows) {
-                                "npx.cmd"
-                            } else {
-                                "npx"
-                            })
-                            .arg("eslint")
-                            .arg("--fix")
-                            .arg(path)
-                            .status()
+                            std::process::Command::new("bun")
+                                .args(["x", "eslint"])
+                                .arg("--fix")
+                                .arg(path)
+                                .status()
                         );
                         Ok(())
                     }),
                 path,
             )
             .expect("Failed to export TS bindings");
+
+        if std::env::var_os("FIT_LAUNCHER_EXPORT_BINDINGS").is_some() {
+            info!("Exported TypeScript bindings without starting the application");
+            return Ok(());
+        }
     }
 
     let image_cache = Arc::new(Mutex::new(LruCache::<String, Vec<String>>::new(
@@ -83,6 +85,7 @@ pub async fn start_app() -> anyhow::Result<()> {
         }))
         // Register remaining plugins after single-instance
         .plugin(tauri_plugin_store::Builder::new().build())
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_process::init());
 
     let app = builder
@@ -95,6 +98,7 @@ pub async fn start_app() -> anyhow::Result<()> {
                 // Initialize state here to ensure it only runs on the primary instance.
                 app.manage(image_cache);
                 app.manage(InstallationManager::new());
+                app.manage(fit_launcher_runtime::RuntimeManager::default());
 
                 // TorrentSession::new() is synchronous (just loads config from disk),
                 // ensuring state is available immediately for commands like get_download_settings.

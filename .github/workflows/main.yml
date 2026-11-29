@@ -1,81 +1,90 @@
-name: 'publish'
+name: 'publish-linux'
 
 on:
-    workflow_dispatch:  # Manual trigger only
-#   push:
-#     branches:
-#       - master
-#     paths:
-#       - 'src/**'
-#       - 'src-tauri/**'
-      
+  workflow_dispatch:
+
 jobs:
-  publish-tauri:
+  publish-linux:
     permissions:
       contents: write
 
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: setup node
-        uses: actions/setup-node@v4
-        with:
-          node-version: lts/*
-          cache: 'npm' 
+      - name: setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            desktop-file-utils \
+            libappindicator3-dev \
+            librsvg2-dev \
+            libwebkit2gtk-4.1-dev \
+            libxdo-dev \
+            patchelf \
+            rpm
 
       - name: install Rust stable
-        uses: dtolnay/rust-toolchain@1.91.1
+        uses: dtolnay/rust-toolchain@stable
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
           workspaces: './src-tauri -> target'
 
-      - name: Get latest aria2 tag
-        id: get-tag
-        shell: bash
-        run: |
-          TAG=$( curl -H "Authorization: Bearer "${{ secrets.GITHUB_TOKEN }} -s \
-              https://api.github.com/repos/mokurin000/aria2c-windows-hide-console/releases/latest |
-              jq -r '.tag_name'
-          )
-          TAG_VER=$(echo "$TAG" | sed 's/release-//')
-          echo "tag=${TAG}" >> $GITHUB_OUTPUT
-          echo "tag_ver=${TAG_VER}" >> $GITHUB_OUTPUT
-
-      - name: Download binaries
-        shell: bash
-        run: |
-          curl -L -o 64bit.zip "https://github.com/mokurin000/aria2c-windows-hide-console/releases/download/${{ steps.get-tag.outputs.tag }}/aria2-${{ steps.get-tag.outputs.tag_ver }}-win-64bit-build1.zip"
-
-      - name: Extract aria2c.exe
-        shell: powershell
-        run: |
-          Expand-Archive -Path 64bit.zip -DestinationPath .
-          Move-Item aria2-${{ steps.get-tag.outputs.tag_ver }}-win-64bit-build1/aria2c.exe ./src-tauri/binaries/aria2c-x86_64-pc-windows-msvc.exe
-          Remove-Item 64bit.zip
-
-      - name: Build automation binary
-        shell: powershell
-        run: |
-          cd src-tauri
-          cargo build --release -p fit-launcher-automation
-          Move-Item -Force "target/release/FitLauncherService.exe" "binaries/FitLauncherService-x86_64-pc-windows-msvc.exe"
-
       - name: install frontend dependencies
-        run: npm install # change this to npm or pnpm depending on which one you use.
+        run: bun install --frozen-lockfile
 
-      - uses: tauri-apps/tauri-action@v0
+      - name: build frontend
+        run: bun run build
+
+      - name: typecheck frontend
+        run: bun run typecheck
+
+      - name: lint frontend
+        run: bun run lint
+
+      - name: verify generated Tauri bindings
+        run: bun run bindings:check
+
+      - name: check Rust workspace
+        run: cargo check --manifest-path src-tauri/Cargo.toml
+
+      - name: lint Rust workspace
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: test Rust workspace
+        run: cargo test --manifest-path src-tauri/Cargo.toml --workspace
+
+      - name: build and publish Linux bundles
+        uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY : ${{  secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD : ${{secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD}}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: app-v__VERSION__ # the action automatically replaces __VERSION__ with the app version.
+          tagName: app-v__VERSION__
           releaseName: 'App v__VERSION__'
-          releaseBody: 'See the assets to download this version and install.'
+          releaseBody: 'Linux packages: .deb, .AppImage, and .rpm.'
           releaseDraft: true
           prerelease: false
-          args: ''
+          args: '--config src-tauri/tauri.linux.conf.json'
+
+      - name: validate Linux bundle metadata
+        run: bun run validate:linux-bundle src-tauri/target/release/bundle
+
+      - name: smoke test Debian install, upgrade, and removal
+        shell: bash
+        run: |
+          set -euo pipefail
+          deb_file="$(find src-tauri/target/release/bundle/deb -maxdepth 1 -type f -name '*.deb' -print -quit)"
+          package_name="$(dpkg-deb --field "$deb_file" Package)"
+          sudo apt-get install -y "$deb_file"
+          sudo apt-get install -y "$deb_file"
+          test "$(dpkg-query -W -f='\${Status}' "$package_name")" = "install ok installed"
+          sudo apt-get remove -y "$package_name"
+          ! dpkg-query -W "$package_name" >/dev/null 2>&1

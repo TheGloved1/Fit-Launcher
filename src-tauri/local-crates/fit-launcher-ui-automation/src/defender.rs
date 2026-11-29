@@ -1,14 +1,19 @@
+#[cfg(windows)]
 use std::path::PathBuf;
 
+#[cfg(windows)]
 use std::time::{SystemTime, UNIX_EPOCH};
+#[cfg(windows)]
 use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
+#[cfg(windows)]
 use tracing::error;
 
 pub use fit_launcher_ipc::{ExclusionAction, ExclusionCleanupPolicy};
 
+#[cfg(windows)]
 fn ensure_path(path: &PathBuf, is_file: bool) {
     if is_file {
         if let Some(parent) = path.parent()
@@ -37,6 +42,7 @@ pub struct FolderExclusionsFile {
     pub entries: Vec<FolderExclusionEntry>,
 }
 
+#[cfg(windows)]
 pub(crate) fn now_utc() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -44,6 +50,7 @@ pub(crate) fn now_utc() -> i64 {
         .as_secs() as i64
 }
 
+#[cfg(windows)]
 pub(crate) fn load_exclusions(path: &PathBuf) -> FolderExclusionsFile {
     if !path.exists() {
         return FolderExclusionsFile::default();
@@ -55,6 +62,7 @@ pub(crate) fn load_exclusions(path: &PathBuf) -> FolderExclusionsFile {
         .unwrap_or_default()
 }
 
+#[cfg(windows)]
 pub(crate) fn save_exclusions(path: &PathBuf, data: &FolderExclusionsFile) -> io::Result<()> {
     ensure_path(path, true);
 

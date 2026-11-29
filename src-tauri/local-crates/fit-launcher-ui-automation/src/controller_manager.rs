@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use specta::Type;
 use std::sync::LazyLock;
 use tracing::{error, info, warn};
 use uuid::Uuid;
@@ -30,11 +29,7 @@ pub struct QueuedInstallJob {
 }
 
 // For UI
-#[derive(serde::Serialize, Type)]
-pub struct QueueStatus {
-    pub queue: Vec<String>,
-    pub active: Option<String>,
-}
+pub use crate::QueueStatus;
 
 #[derive(Default)]
 struct ManagerState {

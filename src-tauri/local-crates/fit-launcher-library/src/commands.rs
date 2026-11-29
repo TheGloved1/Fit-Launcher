@@ -1,9 +1,12 @@
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 use std::{
     fs::{self},
     path::PathBuf,
 };
 
 use directories::BaseDirs;
+use fit_launcher_runtime::{LaunchProfile, RuntimeKind, new_game_id};
 use fit_launcher_scraping::structs::Game;
 use specta::specta;
 use tracing::{error, info};
@@ -74,7 +77,7 @@ pub async fn get_downloaded_games() -> Vec<DownloadedGame> {
 
     // Try modern format first
     if let Ok(games) = serde_json::from_str::<Vec<DownloadedGame>>(&file_content) {
-        return games;
+        return normalize_games(games);
     }
 
     // Fallback to legacy
@@ -84,6 +87,45 @@ pub async fn get_downloaded_games() -> Vec<DownloadedGame> {
 
     error!("Failed to parse downloaded games in any known format");
     vec![]
+}
+
+fn normalize_games(mut games: Vec<DownloadedGame>) -> Vec<DownloadedGame> {
+    let mut changed = false;
+    for game in &mut games {
+        if game.game_id.is_empty() {
+            game.game_id = new_game_id();
+            changed = true;
+        }
+        if game.launch_profile.executable_path.is_empty()
+            && !game.executable_info.executable_path.is_empty()
+        {
+            game.launch_profile.executable_path = game.executable_info.executable_path.clone();
+            game.launch_profile.working_directory =
+                PathBuf::from(&game.executable_info.executable_path)
+                    .parent()
+                    .map(|path| path.to_string_lossy().into_owned());
+            game.launch_profile.runtime = if cfg!(target_os = "windows")
+                || !game
+                    .executable_info
+                    .executable_path
+                    .to_lowercase()
+                    .ends_with(".exe")
+            {
+                RuntimeKind::Native
+            } else {
+                RuntimeKind::Wine
+            };
+            changed = true;
+        }
+    }
+
+    if changed {
+        let path = get_downloaded_games_path();
+        if let Ok(json) = serde_json::to_string_pretty(&games) {
+            let _ = fs::write(path, json);
+        }
+    }
+    games
 }
 
 #[tauri::command]
@@ -133,7 +175,7 @@ pub async fn get_collection_list() -> Vec<GameCollection> {
 
 #[tauri::command]
 #[specta]
-pub async fn add_downloaded_game(game: DownloadedGame) -> Result<(), String> {
+pub async fn add_downloaded_game(mut game: DownloadedGame) -> Result<String, String> {
     let path = get_downloaded_games_path();
 
     let mut games = get_downloaded_games().await;
@@ -143,12 +185,65 @@ pub async fn add_downloaded_game(game: DownloadedGame) -> Result<(), String> {
         return Err("Game already exists in downloaded list".into());
     }
 
+    if game.game_id.is_empty() {
+        game.game_id = new_game_id();
+    }
+    if game.launch_profile.game_id.is_none() {
+        game.launch_profile.game_id = Some(game.game_id.clone());
+    }
+    if game.launch_profile.executable_path.is_empty()
+        && !game.executable_info.executable_path.is_empty()
+    {
+        game.launch_profile = LaunchProfile {
+            game_id: Some(game.game_id.clone()),
+            executable_path: game.executable_info.executable_path.clone(),
+            working_directory: PathBuf::from(&game.executable_info.executable_path)
+                .parent()
+                .map(|path| path.to_string_lossy().into_owned()),
+            runtime: if cfg!(target_os = "windows") {
+                RuntimeKind::Native
+            } else if game
+                .executable_info
+                .executable_path
+                .to_lowercase()
+                .ends_with(".exe")
+            {
+                RuntimeKind::Wine
+            } else {
+                RuntimeKind::Native
+            },
+            ..Default::default()
+        };
+    }
+
+    let game_id = game.game_id.clone();
     games.push(game);
 
     std::fs::write(&path, serde_json::to_string_pretty(&games).unwrap())
         .map_err(|e| e.to_string())?;
 
-    Ok(())
+    Ok(game_id)
+}
+
+#[tauri::command]
+#[specta]
+pub async fn update_downloaded_game_launch_profile(
+    game_id: String,
+    mut profile: LaunchProfile,
+) -> Result<(), String> {
+    let path = get_downloaded_games_path();
+    let mut games = get_downloaded_games().await;
+    let game = games
+        .iter_mut()
+        .find(|game| game.game_id == game_id)
+        .ok_or_else(|| format!("Downloaded game not found: {game_id}"))?;
+    profile.game_id = Some(game_id);
+    game.launch_profile = profile;
+    fs::write(
+        path,
+        serde_json::to_string_pretty(&games).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -265,6 +360,14 @@ pub async fn update_downloaded_game_executable_info(
     };
 
     target_game.executable_info = executable_info;
+    target_game.launch_profile.executable_path =
+        target_game.executable_info.executable_path.clone();
+    if target_game.launch_profile.working_directory.is_none() {
+        target_game.launch_profile.working_directory =
+            PathBuf::from(&target_game.executable_info.executable_path)
+                .parent()
+                .map(|path| path.to_string_lossy().into_owned());
+    }
 
     fs::write(&path, serde_json::to_string_pretty(&games).unwrap()).map_err(|e| e.to_string())?;
 
@@ -357,9 +460,9 @@ pub fn find_game_executable(folder_path: String) -> Option<String> {
 
     let mut candidates: Vec<(PathBuf, u64)> = Vec::new();
 
-    // Recursively find all .exe files (max depth 2)
-    fn collect_exes(dir: &PathBuf, candidates: &mut Vec<(PathBuf, u64)>, depth: u32) {
-        if depth > 2 {
+    // Recursively find Windows executables and executable-bit native binaries.
+    fn collect_executables(dir: &PathBuf, candidates: &mut Vec<(PathBuf, u64)>, depth: u32) {
+        if depth > 3 {
             return;
         }
 
@@ -371,16 +474,27 @@ pub fn find_game_executable(folder_path: String) -> Option<String> {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                collect_exes(&path, candidates, depth + 1);
-            } else if path.extension().map(|e| e == "exe").unwrap_or(false)
-                && let Ok(meta) = fs::metadata(&path)
-            {
+                collect_executables(&path, candidates, depth + 1);
+                continue;
+            }
+
+            let Ok(meta) = fs::metadata(&path) else {
+                continue;
+            };
+            let is_windows_executable = path
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"));
+            #[cfg(unix)]
+            let is_native_executable = meta.permissions().mode() & 0o111 != 0;
+            #[cfg(not(unix))]
+            let is_native_executable = false;
+            if is_windows_executable || is_native_executable {
                 candidates.push((path, meta.len()));
             }
         }
     }
 
-    collect_exes(&folder, &mut candidates, 0);
+    collect_executables(&folder, &mut candidates, 0);
 
     // Filter out excluded executables
     candidates.retain(|(path, _)| {
@@ -415,4 +529,33 @@ pub fn find_game_executable(folder_path: String) -> Option<String> {
     candidates
         .first()
         .and_then(|(path, _)| path.to_str().map(|s| s.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn native_executable_discovery_finds_extensionless_binary() {
+        let root = std::env::temp_dir().join(format!(
+            "fit-launcher-native-executable-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("create native executable test root");
+        let executable = root.join("game.x86_64");
+        fs::write(&executable, b"native game").expect("create native executable");
+        let mut permissions = fs::metadata(&executable)
+            .expect("native executable metadata")
+            .permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(&executable, permissions).expect("mark native executable");
+
+        assert_eq!(
+            find_game_executable(root.display().to_string()),
+            Some(executable.display().to_string())
+        );
+        let _ = fs::remove_dir_all(root);
+    }
 }

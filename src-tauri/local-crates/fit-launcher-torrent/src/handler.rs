@@ -91,8 +91,9 @@ impl LibrqbitSession {
                     if let Some(parent) = torrent_path.parent() {
                         _ = tokio::fs::create_dir_all(parent).await;
                     }
+                    // `share_mode` is a Windows-only Tokio extension. The
+                    // launcher uses the same portable write path on Linux.
                     if let Ok(mut file) = tokio::fs::OpenOptions::new()
-                        .share_mode(0) // exclusive open
                         .create(true)
                         .write(true)
                         .truncate(true)

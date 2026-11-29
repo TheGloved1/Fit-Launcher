@@ -13,6 +13,8 @@ pub async fn aria2_add_uri(
     filename: Option<String>,
     aria2_cfg: FitLauncherConfigAria2,
 ) -> Result<String, Aria2Error> {
+    #[cfg(not(windows))]
+    let _ = aria2_cfg;
     let mut options = TaskOptions {
         split: Some(1),
         out: filename,

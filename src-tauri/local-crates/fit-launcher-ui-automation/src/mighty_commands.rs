@@ -1,9 +1,13 @@
+#[cfg(windows)]
 use directories::BaseDirs;
+use fit_launcher_runtime::{LaunchProfile, RuntimeKind, RuntimeManager};
 use specta::specta;
 use std::path::PathBuf;
+#[cfg(windows)]
 use std::time::Duration;
-use tracing::{error, info};
+use tracing::info;
 
+#[cfg(windows)]
 use crate::{
     controller_client::{ControllerCommand, ControllerEvent},
     controller_manager::ControllerManager,
@@ -19,7 +23,10 @@ use crate::{
 /// elevation automatically if the executable requires it.
 #[tauri::command]
 #[specta]
-pub fn start_executable(path: String) {
+pub fn start_executable(
+    state: tauri::State<'_, RuntimeManager>,
+    path: String,
+) -> Result<(), String> {
     let path = PathBuf::from(path);
 
     #[cfg(target_os = "windows")]
@@ -52,23 +59,34 @@ pub fn start_executable(path: String) {
         let result_code = result.0 as isize;
         if result_code > 32 {
             info!("Executable launched via shell: {}", path.display());
+            Ok(())
         } else {
-            error!(
-                "Failed to launch {path:?} via shell, error code: {}",
-                result_code
-            );
+            Err(format!(
+                "ShellExecuteW failed with error code {result_code}"
+            ))
         }
     }
 
-    #[cfg(target_os = "linux")]
-    // TODO: WINEPREFIX + wine command configuration
-    // by allowing custom commands, `protonrun` e.g. should be supported automatically
-    // Add usage of wine + check beforehand with Flatpak if steamos
-    {}
+    #[cfg(not(target_os = "windows"))]
+    {
+        let profile = LaunchProfile {
+            executable_path: path.to_string_lossy().into_owned(),
+            working_directory: PathBuf::from(&path)
+                .parent()
+                .map(|parent| parent.to_string_lossy().into_owned()),
+            runtime: RuntimeKind::Native,
+            ..Default::default()
+        };
+        state
+            .launch(&profile)
+            .map(|process| info!(pid = process.pid, "Executable launched natively"))
+            .map_err(|error| error.to_string())
+    }
 }
 
 #[tauri::command]
 #[specta]
+#[cfg(windows)]
 pub async fn folder_exclusion(action: ExclusionAction) -> Result<(), String> {
     let manager = ControllerManager::global();
 
@@ -179,6 +197,7 @@ pub async fn folder_exclusion(action: ExclusionAction) -> Result<(), String> {
 
 #[tauri::command]
 #[specta]
+#[cfg(windows)]
 pub async fn folder_exclusion_cleanup(policy: ExclusionCleanupPolicy) -> Result<(), String> {
     let manager = ControllerManager::global();
 
@@ -277,4 +296,20 @@ pub async fn folder_exclusion_cleanup(policy: ExclusionCleanupPolicy) -> Result<
             }
         }
     }
+}
+
+#[tauri::command]
+#[specta]
+#[cfg(not(windows))]
+pub async fn folder_exclusion(_action: crate::defender::ExclusionAction) -> Result<(), String> {
+    Err("Windows Defender exclusions are not supported on this platform".to_string())
+}
+
+#[tauri::command]
+#[specta]
+#[cfg(not(windows))]
+pub async fn folder_exclusion_cleanup(
+    _policy: crate::defender::ExclusionCleanupPolicy,
+) -> Result<(), String> {
+    Err("Windows Defender exclusions are not supported on this platform".to_string())
 }

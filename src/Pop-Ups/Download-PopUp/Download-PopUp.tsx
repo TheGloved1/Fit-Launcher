@@ -37,7 +37,8 @@ export default function createDownloadPopup(props: DownloadPopupProps) {
       auto_install: false,
       two_gb_limit: false,
       directx_install: false,
-      microsoftcpp_install: false
+      microsoftcpp_install: false,
+      auto_add_to_steam: false,
     });
     const checkboxOptions = [
       ["Automatic Cleaning", "auto_clean"],

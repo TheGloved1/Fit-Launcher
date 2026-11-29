@@ -310,12 +310,302 @@ pub fn open_devtools(app: AppHandle) {
     let webview_window = app.get_webview_window("main").unwrap();
     webview_window.open_devtools();
 }
+
 #[tauri::command]
 #[specta]
-pub fn get_install_queue_status()
--> Result<fit_launcher_ui_automation::controller_manager::QueueStatus, CustomError> {
-    fit_launcher_ui_automation::controller_manager::get_install_queue_status()
-        .map_err(|e| CustomError { message: e })
+pub fn launch_game_profile(
+    app: AppHandle,
+    state: State<'_, fit_launcher_runtime::RuntimeManager>,
+    profile: fit_launcher_runtime::LaunchProfile,
+) -> Result<fit_launcher_runtime::RunningProcess, String> {
+    let process = state.launch(&profile).map_err(|error| error.to_string())?;
+    let started = process.clone();
+    let manager = state.inner().clone();
+    let pid = process.pid;
+    let _ = app.emit("game::launch::started", &started);
+    std::thread::spawn(move || {
+        if let Ok(Some(exit)) = manager.wait_for(pid) {
+            let _ = app.emit("game::launch::exited", &exit);
+        }
+    });
+    Ok(process)
+}
+
+#[tauri::command]
+#[specta]
+pub fn launch_runtime_helper(
+    app: AppHandle,
+    state: State<'_, fit_launcher_runtime::RuntimeManager>,
+    runtime_path: String,
+    prefix_path: String,
+    helper: String,
+) -> Result<fit_launcher_runtime::RunningProcess, String> {
+    if !matches!(helper.as_str(), "winecfg" | "wineboot") {
+        return Err("Unsupported runtime helper".to_string());
+    }
+    let profile = fit_launcher_runtime::LaunchProfile {
+        executable_path: runtime_path,
+        arguments: vec![helper],
+        environment: vec![("WINEPREFIX".to_string(), prefix_path)],
+        ..Default::default()
+    };
+    let process = state.launch(&profile).map_err(|error| error.to_string())?;
+    let started = process.clone();
+    let manager = state.inner().clone();
+    let pid = process.pid;
+    let _ = app.emit("game::launch::started", &started);
+    std::thread::spawn(move || {
+        if let Ok(Some(exit)) = manager.wait_for(pid) {
+            let _ = app.emit("game::launch::exited", &exit);
+        }
+    });
+    Ok(process)
+}
+
+#[tauri::command]
+#[specta]
+pub async fn launch_game_by_id(
+    app: AppHandle,
+    state: State<'_, fit_launcher_runtime::RuntimeManager>,
+    game_id: String,
+) -> Result<fit_launcher_runtime::RunningProcess, String> {
+    let manager = state.inner().clone();
+    let game = fit_launcher_library::get_downloaded_games()
+        .await
+        .into_iter()
+        .find(|game| game.game_id == game_id)
+        .ok_or_else(|| format!("No installed game found for ID {game_id}"))?;
+    let process = manager
+        .launch(&game.launch_profile)
+        .map_err(|error| error.to_string())?;
+    let started = process.clone();
+    let pid = process.pid;
+    let _ = app.emit("game::launch::started", &started);
+    let exit_manager = manager.clone();
+    let exit_app = app.clone();
+    std::thread::spawn(move || {
+        if let Ok(Some(exit)) = exit_manager.wait_for(pid) {
+            let _ = exit_app.emit("game::launch::exited", &exit);
+        }
+    });
+    Ok(process)
+}
+
+#[tauri::command]
+#[specta]
+pub async fn prepare_game_launch_diagnostics(game_id: String) -> Result<Vec<String>, String> {
+    let game = fit_launcher_library::get_downloaded_games()
+        .await
+        .into_iter()
+        .find(|game| game.game_id == game_id)
+        .ok_or_else(|| format!("No installed game found for ID {game_id}"))?;
+    fit_launcher_runtime::prepare_launch(&game.launch_profile)
+        .map(|prepared| prepared.display_command)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta]
+pub fn discover_runtime_installations() -> Vec<fit_launcher_runtime::RuntimeInstallation> {
+    let managed_directory =
+        fit_launcher_config::settings::commands::get_installation_settings().runtime_directory;
+    fit_launcher_runtime::discover_runtimes_with_directory(
+        managed_directory.as_deref().map(Path::new),
+    )
+    .into_iter()
+    .map(|installation| fit_launcher_runtime::validate_runtime_installation(&installation))
+    .collect()
+}
+
+#[tauri::command]
+#[specta]
+pub fn stop_game_process(
+    state: State<'_, fit_launcher_runtime::RuntimeManager>,
+    pid: u32,
+    force: bool,
+) -> Result<bool, String> {
+    state.stop(pid, force).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta]
+pub fn list_running_game_processes(
+    state: State<'_, fit_launcher_runtime::RuntimeManager>,
+) -> Result<Vec<fit_launcher_runtime::RunningProcess>, String> {
+    state.list().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta]
+pub fn list_launch_sessions() -> Vec<fit_launcher_runtime::LaunchSession> {
+    fit_launcher_runtime::list_launch_sessions()
+}
+
+#[tauri::command]
+#[specta]
+pub fn clear_launch_sessions() -> Result<(), String> {
+    fit_launcher_runtime::clear_launch_sessions().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta]
+pub fn export_launch_sessions(path: String) -> Result<(), String> {
+    fit_launcher_runtime::export_launch_sessions(path).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta]
+pub fn get_default_prefix_path(game_id: String) -> Option<String> {
+    fit_launcher_runtime::default_prefix_path(&game_id)
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+#[specta]
+pub fn initialize_runtime_prefix(path: String) -> Result<String, String> {
+    fit_launcher_runtime::initialize_prefix(path)
+        .map(|path| path.to_string_lossy().into_owned())
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta]
+pub fn discover_steam_installations() -> Vec<fit_launcher_steam::SteamInstallation> {
+    fit_launcher_steam::discover_steam_installations()
+}
+
+#[tauri::command]
+#[specta]
+pub fn discover_linux_tools() -> Vec<fit_launcher_runtime::LinuxToolInstallation> {
+    fit_launcher_runtime::discover_linux_tools()
+}
+
+#[tauri::command]
+#[specta]
+pub fn open_steam_add_nonsteam_dialog() -> Result<(), String> {
+    fit_launcher_steam::open_add_nonsteam_game_dialog().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta]
+pub fn create_managed_steam_shortcut(game_id: String, title: String) -> Result<String, String> {
+    let launcher = std::env::current_exe().map_err(|error| error.to_string())?;
+    for installation in fit_launcher_steam::discover_steam_installations() {
+        if fit_launcher_steam::steam_client_status(Path::new(&installation.root_path)).api_available
+        {
+            match fit_launcher_steam::add_shortcut_via_client(&title, &launcher, &game_id) {
+                Ok(app_id) => return Ok(format!("steam-client:{app_id}")),
+                Err(error) => {
+                    tracing::warn!(%error, "SteamClient shortcut API failed; using desktop wrapper fallback")
+                }
+            }
+        }
+    }
+    let wrapper = fit_launcher_steam::create_desktop_wrapper(&game_id, &title, &launcher)
+        .map_err(|error| error.to_string())?;
+    let _ = fit_launcher_steam::add_desktop_wrapper_to_steam(&wrapper);
+    Ok(wrapper.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+#[specta]
+pub fn get_steam_client_status() -> Vec<(String, fit_launcher_steam::SteamClientStatus)> {
+    fit_launcher_steam::discover_steam_installations()
+        .into_iter()
+        .map(|installation| {
+            let status =
+                fit_launcher_steam::steam_client_status(Path::new(&installation.root_path));
+            (installation.id, status)
+        })
+        .collect()
+}
+
+#[tauri::command]
+#[specta]
+pub fn enable_steam_client_api() -> Result<(), String> {
+    let installation = fit_launcher_steam::discover_steam_installations()
+        .into_iter()
+        .next()
+        .ok_or_else(|| "Steam installation was not found".to_string())?;
+    fit_launcher_steam::enable_client_api_on_next_start(Path::new(&installation.root_path))
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta]
+pub fn reconcile_managed_steam_shortcuts(
+    shortcuts: Vec<fit_launcher_steam::ShortcutSpec>,
+) -> Result<Vec<fit_launcher_steam::ManagedShortcut>, String> {
+    let launcher = std::env::current_exe().map_err(|error| error.to_string())?;
+    let mut fallback_shortcuts = Vec::new();
+    for shortcut in shortcuts {
+        let handled = fit_launcher_steam::discover_steam_installations()
+            .into_iter()
+            .filter(|installation| {
+                fit_launcher_steam::steam_client_status(Path::new(&installation.root_path))
+                    .api_available
+            })
+            .any(|_| {
+                fit_launcher_steam::add_shortcut_via_client(
+                    &shortcut.title,
+                    &launcher,
+                    &shortcut.game_id,
+                )
+                .is_ok()
+            });
+        if !handled {
+            fallback_shortcuts.push(shortcut);
+        }
+    }
+    fit_launcher_steam::reconcile_managed_shortcuts(&fallback_shortcuts, &launcher)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta]
+pub fn list_managed_steam_shortcuts() -> Vec<fit_launcher_steam::ManagedShortcut> {
+    fit_launcher_steam::list_managed_shortcuts()
+}
+
+#[tauri::command]
+#[specta]
+pub fn remove_managed_steam_shortcut(game_id: String) -> Result<bool, String> {
+    for installation in fit_launcher_steam::discover_steam_installations() {
+        if fit_launcher_steam::steam_client_status(Path::new(&installation.root_path)).api_available
+            && let Some(app_id) = fit_launcher_steam::find_shortcut_via_client(&game_id)
+                .map_err(|error| error.to_string())?
+        {
+            fit_launcher_steam::remove_shortcut_via_client(app_id)
+                .map_err(|error| error.to_string())?;
+            return Ok(true);
+        }
+    }
+    fit_launcher_steam::remove_managed_shortcut(&game_id).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta]
+pub fn repair_managed_steam_shortcut(game_id: String, title: String) -> Result<String, String> {
+    let launcher = std::env::current_exe().map_err(|error| error.to_string())?;
+    fit_launcher_steam::create_desktop_wrapper(&game_id, &title, &launcher)
+        .map(|path| path.to_string_lossy().into_owned())
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta]
+pub fn get_install_queue_status() -> Result<fit_launcher_ui_automation::QueueStatus, CustomError> {
+    #[cfg(windows)]
+    {
+        return fit_launcher_ui_automation::controller_manager::get_install_queue_status()
+            .map_err(|e| CustomError { message: e });
+    }
+    #[cfg(not(windows))]
+    {
+        Err(CustomError {
+            message: "Installation queue is not available on this platform".to_string(),
+        })
+    }
 }
 
 #[tauri::command]

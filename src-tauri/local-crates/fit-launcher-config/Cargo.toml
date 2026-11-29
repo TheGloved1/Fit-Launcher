@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 tauri = { workspace = true }
 tokio = { workspace = true }
+fit-launcher-runtime = { workspace = true }
 
 directories = { workspace = true }
 tracing = { workspace = true }

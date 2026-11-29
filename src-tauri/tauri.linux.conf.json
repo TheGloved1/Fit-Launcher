@@ -1,5 +1,7 @@
 {
   "bundle": {
+    "targets": ["appimage", "deb", "rpm"],
+    "createUpdaterArtifacts": false,
     "externalBin": []
   }
 }

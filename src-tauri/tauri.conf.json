@@ -5,6 +5,7 @@
       "msi",
       "nsis"
     ],
+    "category": "Game",
     "windows": {
       "webviewInstallMode": {
         "type": "embedBootstrapper"
@@ -24,10 +25,10 @@
     ]
   },
   "build": {
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "bun run build",
     "removeUnusedCommands": true,
     "frontendDist": "../dist",
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "bun run dev",
     "devUrl": "http://localhost:1420/"
   },
   "productName": "Fit Launcher",
@@ -35,6 +36,11 @@
   "version": "4.2.0",
   "identifier": "com.fitlauncher.carrotrub",
   "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["fitlauncher"]
+      }
+    },
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ2OUMxMDA5RTMzOTk2MUIKUldRYmxqbmpDUkNjMWwxR1ZDbUg2dVFrclVlWmxoaG8ybXUvQituS3AwWEpxT1BxckViN2o2RTMK",
       "endpoints": [

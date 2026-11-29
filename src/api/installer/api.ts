@@ -130,7 +130,21 @@ class InstallerService {
             }
           }
 
-          await lib_api.addDownloadedGame(dwlnd_game);
+          const addedGame = await lib_api.addDownloadedGame(dwlnd_game);
+
+          if (settings.auto_add_to_steam && addedGame.status === "ok") {
+            const steamResult = await commands.createManagedSteamShortcut(
+              addedGame.data,
+              dwlnd_game.title,
+            );
+            if (steamResult.status === "error") {
+              console.warn("[Installer] Automatic Steam enrollment failed:", steamResult.error);
+              await message(
+                `The game was installed, but Fit Launcher could not add it to Steam.\\n\\n${steamResult.error}\\n\\nYou can retry from the game's Steam button or repair the shortcut in Linux Runtimes & Steam settings.`,
+                { kind: "warning", title: "Steam enrollment" },
+              );
+            }
+          }
 
           if (settings.auto_clean) {
             await commands.dmRemove(job.id);

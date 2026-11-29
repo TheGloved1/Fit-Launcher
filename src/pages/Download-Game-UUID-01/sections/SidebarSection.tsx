@@ -40,13 +40,24 @@ export const SidebarSection = (props: SidebarSectionProps) => {
         });
     };
 
-    const handleStartGame = (path: string) => {
+    const handleStartGame = (game: DownloadedGame) => {
         createBasicChoicePopup({
             infoTitle: "Launch Game",
             infoMessage: "Do you want to launch the game now?",
             action: async () => {
                 try {
-                    await api.runExecutable(path);
+                    const profile = game.launch_profile;
+                    if (
+                        profile?.executable_path &&
+                        (profile.runtime === "Native" || profile.runtime_path)
+                    ) {
+                        const result = await api.launchProfile(profile);
+                        if (result.status === "error") {
+                            throw new Error(result.error);
+                        }
+                    } else {
+                        await api.runExecutable(game.executable_info.executable_path);
+                    }
                 } catch (err) {
                     await showError(err, "Error");
                 }
@@ -126,7 +137,7 @@ export const SidebarSection = (props: SidebarSectionProps) => {
                     <Button
                         icon={<Play class="w-4 h-4" />}
                         label="Play Now"
-                        onClick={() => handleStartGame(props.game()!.executable_info.executable_path)}
+                        onClick={() => handleStartGame(props.game()!)}
                         class="w-full"
                         variant="solid"
                     />

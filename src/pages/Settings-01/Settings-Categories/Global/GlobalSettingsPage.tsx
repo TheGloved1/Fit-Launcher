@@ -13,6 +13,7 @@ import { DownloadSettingsApi, GlobalSettingsApi } from "../../../../api/settings
 import LoadingPage from "../../../LoadingPage-01/LoadingPage";
 import Button from "../../../../components/UI/Button/Button";
 import AppInfoSettings from "./AppInfoSettings/AppInfo";
+import RuntimeSettings from "./RuntimeSettings/RuntimeSettings";
 import { CacheSettings, commands } from "../../../../bindings";
 
 function GlobalSettingsPage(props: { settingsPart: GlobalSettingsPart }): JSX.Element {
@@ -29,7 +30,8 @@ function GlobalSettingsPage(props: { settingsPart: GlobalSettingsPart }): JSX.El
     | "dns"
     | "install"
     | "cache"
-    | "appinfo";
+    | "appinfo"
+    | "runtime";
 
   async function getCurrentSettings() {
     try {
@@ -254,10 +256,11 @@ function GlobalSettingsPage(props: { settingsPart: GlobalSettingsPart }): JSX.El
               savePulse={savePulse}
             />
           ),
+          runtime: <RuntimeSettings />,
           appinfo: <AppInfoSettings />
         }[selectedPart()] || <p>Invalid or unsupported settings part.</p>}
 
-        <Show when={selectedPart() !== "appinfo"}>
+        <Show when={!['appinfo', 'runtime'].includes(selectedPart())}>
           <div class="flex flex-row self-end gap-3 ">
             <Button onClick={handleResetSettings} label="Reset To Default" variant="bordered" />
             <Button onClick={handleOnSave} label={saveLabel()} variant="solid" />

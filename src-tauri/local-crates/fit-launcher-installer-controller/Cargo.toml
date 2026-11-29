@@ -7,6 +7,10 @@ description = "FitLauncher Installer Service"
 [[bin]]
 name = "FitLauncherService"
 path = "src/main.rs"
+required-features = ["windows"]
+
+[features]
+windows = []
 
 [build-dependencies]
 tauri-winres = "0.3"

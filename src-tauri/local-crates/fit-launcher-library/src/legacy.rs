@@ -33,6 +33,7 @@ pub(crate) fn convert_legacy_downloads(
     legacy_items
         .into_iter()
         .map(|legacy| DownloadedGame {
+            game_id: String::new(),
             title: legacy.torrentExternInfo.title,
             img: legacy.torrentExternInfo.img,
             // Legacy data has combined desc - put it in details, leave others empty
@@ -50,6 +51,7 @@ pub(crate) fn convert_legacy_downloads(
                 download_folder: legacy.torrentDownloadFolder,
                 file_list: legacy.torrentFileList,
             },
+            launch_profile: Default::default(),
         })
         .collect()
 }

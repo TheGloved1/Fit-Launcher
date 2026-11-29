@@ -1,0 +1,15 @@
+[package]
+name = "fit-launcher-runtime"
+version = "0.1.0"
+edition = "2024"
+description = "Cross-platform game runtime discovery and launch preparation"
+
+[dependencies]
+chrono = { workspace = true }
+directories = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+specta = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }

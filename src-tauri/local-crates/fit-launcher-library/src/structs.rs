@@ -1,3 +1,4 @@
+use fit_launcher_runtime::LaunchProfile;
 use fit_launcher_scraping::structs::Game;
 use serde::de::{Deserializer, Error as SerdeError};
 use serde::{Deserialize, Serialize};
@@ -6,6 +7,8 @@ use specta::Type;
 #[derive(Default, Clone, Serialize, Deserialize, Debug, Type)]
 #[serde(default)]
 pub struct DownloadedGame {
+    /// Stable identity used by launch profiles and external integrations.
+    pub game_id: String,
     pub title: String,
     pub img: String,
     /// Game details: genres/tags, companies, languages, original size, repack size
@@ -24,6 +27,8 @@ pub struct DownloadedGame {
 
     pub executable_info: ExecutableInfo,
     pub installation_info: InstallationInfo,
+    #[serde(default)]
+    pub launch_profile: LaunchProfile,
 }
 
 #[derive(Default, Serialize, Deserialize, Debug, Clone, Type)]
