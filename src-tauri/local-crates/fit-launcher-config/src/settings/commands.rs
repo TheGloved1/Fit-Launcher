@@ -23,7 +23,7 @@ pub fn get_installation_settings() -> InstallationSettings {
 
     let installation_file_path = base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("fitgirlConfig")
         .join("settings")
         .join("installation")
@@ -50,7 +50,7 @@ pub fn get_gamehub_settings() -> GamehubSettings {
 
     let installation_file_path = base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("fitgirlConfig")
         .join("settings")
         .join("gamehub")
@@ -77,7 +77,7 @@ pub fn get_dns_settings() -> FitLauncherDnsConfig {
 
     let installation_file_path = base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("fitgirlConfig")
         .join("settings")
         .join("dns")
@@ -104,7 +104,7 @@ pub fn get_installation_settings_path() -> PathBuf {
 
     base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("fitgirlConfig")
         .join("settings")
         .join("installation")
@@ -120,7 +120,7 @@ pub fn get_gamehub_settings_path() -> PathBuf {
 
     base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("fitgirlConfig")
         .join("settings")
         .join("gamehub")
@@ -136,7 +136,7 @@ pub fn get_dns_settings_path() -> PathBuf {
 
     base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("fitgirlConfig")
         .join("settings")
         .join("dns")
@@ -153,7 +153,7 @@ pub fn change_installation_settings(
     })?;
     let installation_file_path = base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("fitgirlConfig")
         .join("settings")
         .join("installation")
@@ -177,7 +177,7 @@ pub fn change_gamehub_settings(
     })?;
     let installation_file_path = base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("fitgirlConfig")
         .join("settings")
         .join("gamehub")
@@ -201,7 +201,7 @@ pub fn change_dns_settings(
     })?;
     let installation_file_path = base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("fitgirlConfig")
         .join("settings")
         .join("dns")
@@ -223,7 +223,7 @@ pub fn reset_installation_settings() -> Result<(), SettingsConfigurationError> {
     })?;
     let installation_file_path = base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("fitgirlConfig")
         .join("settings")
         .join("installation")
@@ -245,7 +245,7 @@ pub fn reset_gamehub_settings() -> Result<(), SettingsConfigurationError> {
     })?;
     let gamehub_file_path = base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("fitgirlConfig")
         .join("settings")
         .join("gamehub")
@@ -266,7 +266,7 @@ pub fn reset_dns_settings() -> Result<(), SettingsConfigurationError> {
     })?;
     let dns_file_path = base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("fitgirlConfig")
         .join("settings")
         .join("dns")
@@ -290,7 +290,7 @@ pub async fn clear_all_cache(app: tauri::AppHandle) -> Result<(), SettingsConfig
 
     let local_config = base_dirs
         .config_local_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("torrentConfig");
 
     let persistence_session_path = local_config.join("session").join("data");
@@ -397,7 +397,7 @@ pub fn open_logs_directory() -> Result<(), String> {
     let path = directories::BaseDirs::new()
         .expect("Could not determine base directories")
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("logs");
 
     let child = std::process::Command::new(logs_opener())
@@ -428,7 +428,7 @@ pub fn read_recent_log() -> Result<String, String> {
     let path = BaseDirs::new()
         .ok_or_else(|| "Could not determine base directories".to_string())?
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("logs")
         .join("app.log");
     let content = fs::read_to_string(path).map_err(|error| error.to_string())?;

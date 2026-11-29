@@ -141,7 +141,7 @@ pub fn convert_file_infos(
 async fn get_add_torrent<'a>(
     magnet_str: &'a str,
 ) -> Result<(AddTorrent<'a>, PathBuf), TorrentApiError> {
-    let app_id = "com.fitlauncher.carrotrub";
+    let app_id = "fitlauncher";
     let base_dir = BaseDirs::new().unwrap();
 
     let app_local_dir = base_dir.data_local_dir().join(app_id);

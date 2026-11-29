@@ -425,7 +425,7 @@ pub async fn create_collection(
 
     let path = base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("library")
         .join("collections")
         .join(format!("{collection_name}.json"));

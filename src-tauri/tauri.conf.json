@@ -34,7 +34,7 @@
   "productName": "Fit Launcher",
   "mainBinaryName": "Fit Launcher",
   "version": "0.1.0",
-  "identifier": "com.fitlauncher.carrotrub",
+  "identifier": "fitlauncher",
   "plugins": {
     "deep-link": {
       "desktop": {

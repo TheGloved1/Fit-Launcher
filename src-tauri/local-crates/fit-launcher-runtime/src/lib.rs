@@ -340,7 +340,7 @@ impl RuntimeManager {
 fn sessions_path() -> Option<PathBuf> {
     BaseDirs::new().map(|dirs| {
         dirs.data_dir()
-            .join("com.fitlauncher.carrotrub")
+            .join("fitlauncher")
             .join("launch-sessions.json")
     })
 }
@@ -673,7 +673,7 @@ pub fn launch_native_path(path: impl Into<PathBuf>) -> Result<u32, RuntimeError>
 pub fn default_prefix_path(game_id: &str) -> Option<PathBuf> {
     BaseDirs::new().map(|dirs| {
         dirs.data_dir()
-            .join("com.fitlauncher.carrotrub")
+            .join("fitlauncher")
             .join("prefixes")
             .join(game_id)
     })

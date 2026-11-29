@@ -64,7 +64,7 @@ impl DownloadManager {
         let persist_path = directories::BaseDirs::new()
             .expect("Could not determine base directories")
             .config_dir()
-            .join("com.fitlauncher.carrotrub")
+            .join("fitlauncher")
             .join("manager.json");
 
         let jobs = Arc::new(RwLock::new(HashMap::new()));

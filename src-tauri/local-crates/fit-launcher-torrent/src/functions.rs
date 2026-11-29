@@ -346,7 +346,7 @@ impl TorrentSession {
         let config_dir = directories::BaseDirs::new()
             .expect("Could not determine base directories")
             .config_dir()
-            .join("com.fitlauncher.carrotrub");
+            .join("fitlauncher");
 
         let aria2_session = config_dir.join("aria2.session");
         let aria2_log = config_dir.join("logs").join("aria2.log");
@@ -393,7 +393,7 @@ impl TorrentSession {
         let config_dir = directories::BaseDirs::new()
             .expect("Could not determine base directories")
             .config_dir() // Points to AppData\Roaming (or equivalent on other platforms)
-            .join("com.fitlauncher.carrotrub");
+            .join("fitlauncher");
 
         let v2_path = config_dir.join("config.json");
         let legacy_path = config_dir.join("torrentConfig").join("config.json");

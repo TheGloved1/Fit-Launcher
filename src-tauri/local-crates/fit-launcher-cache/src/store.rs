@@ -127,7 +127,7 @@ fn cache_directory() -> PathBuf {
     directories::BaseDirs::new()
         .expect("Could not determine base directories")
         .data_local_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
 }
 
 impl Command {

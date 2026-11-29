@@ -52,7 +52,7 @@ fn main() {
     let logs_dir = directories::BaseDirs::new()
         .expect("Could not determine base directories")
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("logs");
 
     let file_appender = RollingFileAppender::builder()

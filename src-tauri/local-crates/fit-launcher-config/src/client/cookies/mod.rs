@@ -43,7 +43,7 @@ impl Cookies {
         BaseDirs::new()
             .expect("Failed to determine base directories")
             .config_dir()
-            .join("com.fitlauncher.carrotrub")
+            .join("fitlauncher")
             .join("fitgirlConfig")
             .join("settings")
             .join("cookies")

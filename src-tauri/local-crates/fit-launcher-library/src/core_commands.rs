@@ -28,7 +28,7 @@ pub fn get_games_to_download_path() -> PathBuf {
 
     let path = base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("library")
         .join("collections")
         .join("games_to_download.json");
@@ -45,7 +45,7 @@ pub fn get_downloaded_games_path() -> PathBuf {
 
     let path = base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("library")
         .join("downloadedGames")
         .join("downloaded_games.json");
@@ -62,7 +62,7 @@ pub fn get_collection_list_path() -> PathBuf {
 
     let path = base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("library")
         .join("collections");
 

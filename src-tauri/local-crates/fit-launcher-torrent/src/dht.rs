@@ -61,7 +61,7 @@ pub(crate) fn dht_config_with_udp() -> Result<DhtRuntime, DhtConfigError> {
 
     let config_dir = base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("torrentConfig");
 
     fs::create_dir_all(&config_dir).map_err(|e| DhtConfigError::CreateDir {

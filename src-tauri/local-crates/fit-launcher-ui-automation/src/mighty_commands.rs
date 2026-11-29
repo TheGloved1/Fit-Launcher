@@ -145,7 +145,7 @@ pub async fn folder_exclusion(action: ExclusionAction) -> Result<(), String> {
 
                     let exclusions_file_path = base_dirs
                         .config_dir()
-                        .join("com.fitlauncher.carrotrub")
+                        .join("fitlauncher")
                         .join("fitgirlConfig")
                         .join("settings")
                         .join("data")
@@ -256,7 +256,7 @@ pub async fn folder_exclusion_cleanup(policy: ExclusionCleanupPolicy) -> Result<
 
                     let exclusions_file_path = base_dirs
                         .config_dir()
-                        .join("com.fitlauncher.carrotrub")
+                        .join("fitlauncher")
                         .join("fitgirlConfig")
                         .join("settings")
                         .join("data")

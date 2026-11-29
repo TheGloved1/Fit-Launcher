@@ -9,13 +9,13 @@ pub fn init_logging() {
     let logs_dir = directories::BaseDirs::new()
         .expect("Could not determine base directories")
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("logs");
 
     let settings_dir = directories::BaseDirs::new()
         .expect("Could not determine base directories")
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("fitgirlConfig");
 
     if let Err(e) = fs::create_dir_all(&logs_dir) {

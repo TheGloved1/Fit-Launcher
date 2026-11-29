@@ -234,19 +234,19 @@ Keep user data under platform conventions and separate mutable runtime state fro
 
 ```text
 Config:
-  ~/.config/com.fitlauncher.carrotrub/
+  ~/.config/fitlauncher/
 
 Data:
-  ~/.local/share/com.fitlauncher.carrotrub/
+  ~/.local/share/fitlauncher/
 
 Prefixes:
-  ~/.local/share/com.fitlauncher.carrotrub/prefixes/<game-id>/
+  ~/.local/share/fitlauncher/prefixes/<game-id>/
 
 Proton compatdata:
-  ~/.local/share/com.fitlauncher.carrotrub/compatdata/<game-id>/
+  ~/.local/share/fitlauncher/compatdata/<game-id>/
 
 Logs:
-  ~/.local/state/com.fitlauncher.carrotrub/logs/
+  ~/.local/state/fitlauncher/logs/
 ```
 
 Use the `directories` crate rather than hard-coding `$HOME`, and account for Flatpak paths when the application itself is sandboxed.

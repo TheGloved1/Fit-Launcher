@@ -54,7 +54,7 @@ pub fn create_installation_settings_file() -> Result<(), std::io::Error> {
     let base_dirs = BaseDirs::new().expect("Failed to determine base directories");
     let installation_folder_path = base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("fitgirlConfig")
         .join("settings")
         .join("installation");
@@ -97,10 +97,7 @@ pub fn create_installation_settings_file() -> Result<(), std::io::Error> {
             })?;
     }
 
-    let library_settings_dir = base_dirs
-        .config_dir()
-        .join("com.fitlauncher.carrotrub")
-        .join("library");
+    let library_settings_dir = base_dirs.config_dir().join("fitlauncher").join("library");
 
     if !library_settings_dir.exists() {
         fs::create_dir_all(&library_settings_dir)
@@ -142,7 +139,7 @@ pub fn create_gamehub_settings_file() -> Result<(), std::io::Error> {
     let base_dirs = BaseDirs::new().expect("Failed to determine base directories");
     let installation_folder_path = base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("fitgirlConfig")
         .join("settings")
         .join("gamehub");
@@ -186,7 +183,7 @@ pub fn create_gamehub_settings_file() -> Result<(), std::io::Error> {
 
 pub fn create_image_cache_file() -> Result<(), std::io::Error> {
     let base_dirs = BaseDirs::new().expect("Failed to determine base directories");
-    let image_cache_file_path = base_dirs.config_dir().join("com.fitlauncher.carrotrub");
+    let image_cache_file_path = base_dirs.config_dir().join("fitlauncher");
 
     if !image_cache_file_path.exists() {
         fs::File::create(&image_cache_file_path).map_err(|err| {

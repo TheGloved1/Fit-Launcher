@@ -54,7 +54,7 @@ pub fn ensure_and_load_dns_config() -> FitLauncherDnsConfig {
     let base_dirs = BaseDirs::new().expect("Failed to determine base directories");
     let config_path = base_dirs
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("fitgirlConfig")
         .join("settings")
         .join("dns");

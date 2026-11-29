@@ -248,7 +248,7 @@ pub fn load_config() -> FitLauncherConfigV2 {
     let config_dir = directories::BaseDirs::new()
         .expect("Could not determine base directories")
         .config_dir() // Points to AppData\Roaming (or equivalent on other platforms)
-        .join("com.fitlauncher.carrotrub");
+        .join("fitlauncher");
     let v2_path = config_dir.join("config.json");
     let legacy_path = config_dir.join("torrentConfig").join("config.json");
 
@@ -296,7 +296,7 @@ where
     let config_path = directories::BaseDirs::new()
         .expect("Could not determine base directories")
         .config_dir()
-        .join("com.fitlauncher.carrotrub")
+        .join("fitlauncher")
         .join("config.json");
 
     let mut cfg = load_config();
