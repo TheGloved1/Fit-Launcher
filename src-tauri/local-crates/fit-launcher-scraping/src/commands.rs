@@ -4,7 +4,7 @@
 
 use futures::{StreamExt as _, stream};
 use specta::specta;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use tracing::info;
 
@@ -116,6 +116,7 @@ pub async fn get_singular_game_info(
         .read()
         .await
         .get(&url)
+        .timeout(Duration::from_secs(30))
         .send()
         .await
         .map_err(|e| ScrapingError::HttpStatusCodeError(e.to_string()))?;

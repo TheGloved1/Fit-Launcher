@@ -23,12 +23,49 @@ import { GameDetails } from "../../../types/game";
 const library = new LibraryApi();
 const cache = new GamesCacheApi();
 
+const GAME_REQUEST_TIMEOUT_MS = 30_000;
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timeoutId = setTimeout(
+          () => reject(new Error(`Game request timed out after ${timeoutMs / 1000} seconds`)),
+          timeoutMs,
+        );
+      }),
+    ]);
+  } finally {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
+  }
+}
+
 export const useGameResource = (href: () => string) => {
   const fetcher = async (gameHref: string) => {
     if (!gameHref) return null;
-    await cache.getSingularGameInfo(gameHref);
-    const res = await cache.getSingularGameLocal(gameHref);
-    return res.status === "ok" ? library.gameToDownloadedGame(res.data) : null;
+
+    // Read the database first so a slow or unavailable source site cannot hold
+    // the entire detail page behind an uncapped network request.
+    const cached = await commands.getSingularGameLocal(gameHref);
+    if (cached.status === "ok") {
+      void withTimeout(cache.getSingularGameInfo(gameHref), GAME_REQUEST_TIMEOUT_MS).catch((error) => {
+        console.warn("Background game refresh failed:", error);
+      });
+      return library.gameToDownloadedGame(cached.data);
+    }
+
+    try {
+      await withTimeout(cache.getSingularGameInfo(gameHref), GAME_REQUEST_TIMEOUT_MS);
+    } catch (error) {
+      console.error("Failed to load game details:", error);
+      return null;
+    }
+
+    const refreshed = await commands.getSingularGameLocal(gameHref);
+    return refreshed.status === "ok" ? library.gameToDownloadedGame(refreshed.data) : null;
   };
 
   const [game] = createResource(href, fetcher);

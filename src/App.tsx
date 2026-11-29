@@ -14,7 +14,7 @@ import { ThemeManagerApi } from './api/theme/api';
 import { ToastProvider } from './components/Notifications/Notifications';
 import { installerService } from './api/installer/api';
 import createChangelogPopup from './Pop-Ups/Changelog-PopUp/Changelog-PopUp';
-import { fetchLatestGithubRelease } from './api/changelog/api';
+import { fetchAllGithubReleases } from './api/changelog/api';
 import { getVersion } from '@tauri-apps/api/app';
 import { lt } from 'semver';
 import { convertFileSrc } from '@tauri-apps/api/core';
@@ -100,15 +100,16 @@ function App(props: { children: number | boolean | Node | JSX.ArrayElement | (st
   async function handleChangelog() {
     const latestVer = localStorage.getItem("version");
     const updatedVer = await getVersion();
+    const fetchChangelog = () => fetchAllGithubReleases('TheGloved1', 'Fit-Launcher');
 
     if (!latestVer) {
       createChangelogPopup({
-        fetchChangelog: () => fetchLatestGithubRelease('CarrotRub', 'Fit-Launcher'),
+        fetchChangelog,
         onClose: () => localStorage.setItem("version", updatedVer),
       });
     } else if (lt(latestVer, updatedVer)) {
       createChangelogPopup({
-        fetchChangelog: () => fetchLatestGithubRelease('CarrotRub', 'Fit-Launcher'),
+        fetchChangelog,
         onClose: () => localStorage.setItem("version", updatedVer),
       });
     }
