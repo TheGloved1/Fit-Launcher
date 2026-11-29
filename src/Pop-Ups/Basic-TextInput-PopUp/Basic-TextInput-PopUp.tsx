@@ -2,7 +2,7 @@ import { createSignal } from "solid-js";
 import { Modal } from "../Modal/Modal";
 import { PopupTextInputProps } from "../../types/popup";
 import TextInput from "../../components/UI/TextInput/TextInput";
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
 
 export default function createBasicTextInputPopup(props: PopupTextInputProps<[string]>) {
   const container = document.createElement("div");

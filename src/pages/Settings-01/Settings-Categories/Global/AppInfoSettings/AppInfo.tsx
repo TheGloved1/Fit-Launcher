@@ -1,6 +1,7 @@
 import { getTauriVersion, getVersion } from '@tauri-apps/api/app';
-import { JSX, Show, createSignal, onMount } from 'solid-js';
-import { Github, InfoIcon, MessageCircle, Code2, Heart } from 'lucide-solid';
+import { Show, createSignal, onSettled } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { GitFork, InfoIcon, MessageCircle, Code2, Heart } from 'lucide-solid';
 import PageGroup from '../../Components/PageGroup';
 import { open } from '@tauri-apps/plugin-shell';
 import { commands } from '../../../../../bindings';
@@ -30,7 +31,7 @@ function AppInfoContent() {
         return `${day}-${month}-${year}`;
     }
 
-    onMount(async () => {
+    onSettled(async () => {
         try {
             const version = await getVersion();
             const tauriVersion = await getTauriVersion();
@@ -116,7 +117,7 @@ function AppInfoContent() {
                             class="group relative flex items-center justify-center gap-3 px-4 py-3 rounded-lg bg-[#333]/10 hover:bg-[#333]/20 border border-[#333]/20 transition-colors w-full"
                         >
                             <div class="w-8 h-8 rounded-full bg-[#333] flex items-center justify-center shrink-0">
-                                <Github class="w-4 h-4 text-white" />
+                                <GitFork class="w-4 h-4 text-white" />
                             </div>
                             <span class="font-medium text-text">GitHub</span>
                             <div class="absolute inset-0 rounded-lg bg-[#333]/0 group-hover:bg-[#333]/5 transition-colors" />

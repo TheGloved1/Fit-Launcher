@@ -1,4 +1,5 @@
-import { createSignal, createMemo, Show, JSX, createComputed } from "solid-js";
+import { createSignal, createMemo, Show, createEffect } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { Filter, RotateCcw, ChevronLeft, ChevronRight, ChevronDown } from "lucide-solid";
 import MultiSelectDropdown from "../UI/MultiSelectDropdown/MultiSelectDropdown";
 import DualRangeSlider from "../UI/DualRangeSlider/DualRangeSlider";
@@ -30,21 +31,21 @@ export default function FilterBar(props: FilterBarProps) {
   const [originalMax, setOriginalMax] = createSignal(props.originalSizeRange.max);
 
   // Sync local state with filter reset
-  createComputed(() => {
+  createEffect(() => {
     const repack = props.filters.repackSizeRange;
     if (!repack) {
       setRepackMin(props.repackSizeRange.min);
       setRepackMax(props.repackSizeRange.max);
     }
-  });
+  }, () => {});
 
-  createComputed(() => {
+  createEffect(() => {
     const original = props.filters.originalSizeRange;
     if (!original) {
       setOriginalMin(props.originalSizeRange.min);
       setOriginalMax(props.originalSizeRange.max);
     }
-  });
+  }, () => {});
 
   // Derived
   const activeFilterCount = createMemo(() => {

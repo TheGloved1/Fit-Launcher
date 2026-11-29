@@ -1,5 +1,5 @@
 import { Show, createSignal } from "solid-js";
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
 import { Modal } from "../Modal/Modal";
 import { CheckboxPopupProps } from "../../types/popup";
 import CheckboxClassic from "../../components/UI/Checkbox/CheckboxClassic";

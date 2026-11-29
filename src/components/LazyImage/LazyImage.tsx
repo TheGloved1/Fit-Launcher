@@ -3,9 +3,9 @@ import {
     createEffect,
     Show,
     onCleanup,
-    onMount,
-    JSX
+    onSettled
 } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import {
     observeVisibility,
     priorityFromEntry,
@@ -32,7 +32,7 @@ export default function LazyImage(props: LazyImageProps) {
     let abort = new AbortController();
     let unobserve: (() => void) | undefined;
 
-    onMount(() => {
+    onSettled(() => {
         unobserve = observeVisibility(el, (e) => {
             setEntry(e);
         });
@@ -74,7 +74,7 @@ export default function LazyImage(props: LazyImageProps) {
             }
             console.error("Error setting src: ", err)
         }
-    });
+    }, () => {});
 
     onCleanup(() => {
         abort.abort();

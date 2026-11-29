@@ -1,4 +1,4 @@
-import { createSignal, For, Show, onMount } from "solid-js";
+import { createSignal, For, Show, onSettled } from "solid-js";
 import { message } from "@tauri-apps/plugin-dialog";
 import { showError } from "../../../helpers/error";
 import { Play, Settings, Info, Trash2, BookmarkPlus, Gamepad2 } from "lucide-solid";
@@ -46,7 +46,9 @@ export default function GameDownloadedItem(props: {
     working_directory: null,
   };
 
-  onMount(async () => setRuntimeOptions(await commands.discoverRuntimeInstallations()));
+  onSettled(() => {
+    void commands.discoverRuntimeInstallations().then(setRuntimeOptions);
+  });
 
   const configureRuntime = async (game: DownloadedGame, runtime: RuntimeKind) => {
     const selected = runtimeOptions().find((candidate) => candidate.kind === runtime);

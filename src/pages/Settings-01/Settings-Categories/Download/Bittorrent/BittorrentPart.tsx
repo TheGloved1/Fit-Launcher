@@ -1,4 +1,4 @@
-import { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { SettingsSectionProps } from "../../../../../types/settings/types";
 import LabelCheckboxSettings from "../../Components/UI/LabelCheckbox/LabelCheckbox";
 import PageGroup from "../../Components/PageGroup";

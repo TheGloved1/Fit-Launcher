@@ -1,4 +1,6 @@
-import { createContext, useContext, createSignal, createResource, createMemo, JSX, Accessor, onMount, onCleanup } from "solid-js";
+import { createContext, useContext, createSignal, createMemo, Accessor, onSettled, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createResource } from "../../lib/solidCompat";
 import type { Game } from "../../bindings";
 import { GamesCacheApi } from "../../api/cache/api";
 import { FilterState, DEFAULT_FILTER_STATE, SizeRange } from "../../types/filters";
@@ -44,7 +46,7 @@ export function GamehubProvider(props: { children: JSX.Element }) {
   const [data, { refetch }] = createResource(fetchAllGamehubData);
   const [filters, setFilters] = createSignal<FilterState>(DEFAULT_FILTER_STATE);
 
-  onMount(() => {
+  onSettled(() => {
     let unlisten: UnlistenFn | undefined;
     listen('backend-ready', () => {
       cache.clearCache();
@@ -58,7 +60,7 @@ export function GamehubProvider(props: { children: JSX.Element }) {
   const popular = () => data()?.popular ?? [];
   const newlyAdded = () => data()?.newlyAdded ?? [];
   const recentlyUpdated = () => data()?.recentlyUpdated ?? [];
-  const loading = () => data.loading;
+  const loading = () => data.loading();
 
   // Combine all games for filter metadata
   const allGames = createMemo(() => [...popular(), ...newlyAdded(), ...recentlyUpdated()]);
@@ -73,7 +75,7 @@ export function GamehubProvider(props: { children: JSX.Element }) {
   const filteredRecentlyUpdated = createMemo(() => filterGames(recentlyUpdated(), filters()));
 
   return (
-    <GamehubContext.Provider value={{
+    <GamehubContext value={{
       popular,
       newlyAdded,
       recentlyUpdated,
@@ -87,7 +89,7 @@ export function GamehubProvider(props: { children: JSX.Element }) {
       filteredRecentlyUpdated,
     }}>
       {props.children}
-    </GamehubContext.Provider>
+    </GamehubContext>
   );
 }
 

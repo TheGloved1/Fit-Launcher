@@ -1,4 +1,4 @@
-import { createSignal, onMount, onCleanup, For, Show, createMemo } from 'solid-js';
+import { createSignal, onSettled, onCleanup, For, Show, createMemo } from 'solid-js';
 import { listen, UnlistenFn } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
 import { Package, Loader, X, CheckCircle2 } from 'lucide-solid';
@@ -45,7 +45,7 @@ export default function InstallQueueStatus() {
         }
     };
 
-    onMount(async () => {
+    onSettled(async () => {
         const unlisteners: UnlistenFn[] = [];
 
         // Initial fetch

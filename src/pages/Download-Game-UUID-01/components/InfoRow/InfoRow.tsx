@@ -1,4 +1,4 @@
-import { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 interface InfoRowProps {
     icon: JSX.Element;

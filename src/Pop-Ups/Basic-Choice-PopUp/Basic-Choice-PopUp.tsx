@@ -1,7 +1,7 @@
 import { Show } from "solid-js";
 import { PopupProps } from "../../types/popup";
 import { Modal } from "../Modal/Modal";
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
 
 export default function createBasicChoicePopup(props: PopupProps) {
     const container = document.createElement("div");

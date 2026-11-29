@@ -1,4 +1,5 @@
-import { JSX, Show, createSignal } from "solid-js";
+import { Show, createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { ChevronDown, ChevronUp } from "lucide-solid";
 
 interface CollapsibleSectionProps {

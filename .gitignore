@@ -9,3 +9,4 @@ examples
 target
 test.json
 test_info.json
+.release-undo.json

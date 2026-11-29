@@ -1,5 +1,5 @@
 import { defineConfig } from "vite";
-import solid from "vite-plugin-solid";
+import solid from "@solidjs/vite-plugin";
 import { viteStaticCopy } from "vite-plugin-static-copy";
 import tailwindcss from '@tailwindcss/vite';
 
@@ -8,11 +8,11 @@ export default defineConfig(async () => ({
   build: {
     target: 'esnext'
   },
-
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent vite from obscuring rust errors
   clearScreen: false,
+
   plugins: [solid(),
   tailwindcss(),
   viteStaticCopy({
@@ -21,13 +21,17 @@ export default defineConfig(async () => ({
         dest: '.',
         src: './splashscreen.html'
       },
-      {
-        dest: '.',
-        src: './src-tauri/icons/Square310x310Logo.png'
-      }
     ]
   })
   ],
+  publicDir: 'src-tauri/icons',
+  resolve: {
+    alias: {
+      "lucide-solid": "@lucide/solid",
+      "solid-js/store": "solid-js",
+      "solid-js/web": "@solidjs/web",
+    },
+  },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,

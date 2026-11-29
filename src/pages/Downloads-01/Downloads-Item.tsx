@@ -1,4 +1,4 @@
-import { Component, createMemo, createSignal, Show, onMount, onCleanup, Accessor, createEffect } from "solid-js";
+import { Component, createMemo, createSignal, Show, onSettled, onCleanup, Accessor, createEffect } from "solid-js";
 import { HardDrive, ArrowDown, ArrowUp, ChevronUp, ChevronDown, Folder, Pause, Play, Settings, Trash2, RefreshCw, AlertTriangle } from "lucide-solid";
 import { InstallationApi } from "../../api/installation/api";
 import { installerService } from "../../api/installer/api";
@@ -9,8 +9,8 @@ import Button from "../../components/UI/Button/Button";
 import DownloadFiles from "./Download-Files";
 import { AggregatedStatus, File, Job } from "../../bindings";
 import { DM } from "../../api/manager/api";
-import { createStore, reconcile } from "solid-js/store";
-import { useToast } from "solid-notifications";
+import { createStore, reconcile } from "solid-js";
+import { useToast } from "../../components/Notifications/Notifications";
 
 const installationApi = new InstallationApi();
 
@@ -22,7 +22,7 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
     const [installError, setInstallError] = createSignal<string | null>(null);
     const { notify } = useToast();
 
-    onMount(() => {
+  onSettled(() => {
         const saved = localStorage.getItem(`job-${props.item().id}`);
         if (saved) setJobStatus(JSON.parse(saved));
 
@@ -51,7 +51,7 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
             if (job === props.item().id) {
                 setJobStatus(null);
                 localStorage.removeItem(`job-${job}`);
-                setFileStore({});
+                setFileStore(() => ({}));
             }
         });
 
@@ -152,7 +152,7 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
                     if (status?.upload_speed && status.upload_speed > 0 && status.completed_length == status.total_length) {
                         notify(
                             "Upload is still in progress. Pause the torrent before installing.",
-                            { type: "warning", role: "alert", duration: false }
+                            { type: "warning", role: "alert", duration: 0 }
                         );
                         return;
                     }
@@ -188,7 +188,7 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
         }
 
         setFileStore(reconcile(newFiles));
-    });
+    }, () => {});
 
 
 

@@ -1,4 +1,5 @@
-import { For, Show, createSignal, onMount, type JSX } from "solid-js";
+import { For, Show, createSignal, onSettled } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { save } from "@tauri-apps/plugin-dialog";
 import { commands, LaunchSession, LinuxToolInstallation, ManagedShortcut, RuntimeInstallation, SteamClientStatus } from "../../../../../bindings";
 import PageGroup from "../../Components/PageGroup";
@@ -31,7 +32,7 @@ export default function RuntimeSettings(): JSX.Element {
     setLoading(false);
   }
 
-  onMount(refresh);
+  onSettled(refresh);
 
   async function loadRecentLog() {
     const result = await commands.readRecentLog();

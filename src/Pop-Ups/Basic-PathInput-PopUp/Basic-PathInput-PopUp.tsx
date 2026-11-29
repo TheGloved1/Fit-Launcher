@@ -2,7 +2,7 @@ import { createSignal, Show } from "solid-js";
 import PathInput from "../../components/UI/PathInput/PathInput";
 import { PopupPathInputProps } from "../../types/popup";
 import { Modal } from "../Modal/Modal";
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
 
 
 

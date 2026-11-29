@@ -1,4 +1,5 @@
-import { createSignal, JSX } from "solid-js";
+import { createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { DualRangeSliderProps } from "../../../types/components/types";
 
 export default function DualRangeSlider(props: DualRangeSliderProps): JSX.Element {

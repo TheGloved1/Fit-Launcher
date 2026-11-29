@@ -1,5 +1,5 @@
-import { createSignal, For, onMount, Show } from "solid-js";
-import type { JSX } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { message } from "@tauri-apps/plugin-dialog";
 import { showError } from "../../../../helpers/error";
 import {
@@ -31,7 +31,7 @@ function DebridSettingsPage(): JSX.Element {
     const [providers, setProviders] = createSignal<DebridProviderInfo[]>([]);
     const [providerStates, setProviderStates] = createSignal<Map<DebridProvider, ProviderState>>(new Map());
 
-    onMount(async () => {
+    onSettled(async () => {
         // Load providers from Rust (source of truth)
         const providerList = await Debrid.listProviders();
         setProviders(providerList);

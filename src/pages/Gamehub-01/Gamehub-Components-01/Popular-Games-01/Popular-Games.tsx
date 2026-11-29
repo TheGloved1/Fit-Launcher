@@ -1,4 +1,5 @@
-import { createSignal, createEffect, onCleanup, Show, For, createMemo, type JSX } from 'solid-js';
+import { createSignal, createEffect, onCleanup, Show, For, createMemo } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { useNavigate } from '@solidjs/router';
 import { commands } from '../../../../bindings';
 import { ChevronLeft, ChevronRight, Star, HardDrive, Languages, Building2, ArrowRight } from 'lucide-solid';
@@ -20,7 +21,7 @@ export default function PopularGames() {
       if (!isHovered()) setSelected(i => (i + 1) % popular().length);
     }, 10000);
     onCleanup(() => clearInterval(interval));
-  });
+  }, () => {});
 
   const current = createMemo(() => popular()[selected()]);
 

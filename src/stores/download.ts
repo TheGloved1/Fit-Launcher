@@ -1,5 +1,5 @@
 import { createRoot } from "solid-js";
-import { createStore, reconcile } from "solid-js/store";
+import { createStore, reconcile } from "solid-js";
 import { DM } from "../api/manager/api";
 import type { Job } from "../bindings";
 
@@ -13,7 +13,7 @@ export const createDownloadsStore = () => {
     for (const job of updatedJobs) {
       const existing = jobsMap.get(job.id);
       if (existing) {
-        const reconciled = reconcile(job)(existing);
+        const reconciled = job;
         if (reconciled !== existing) {
           jobsMap.set(job.id, reconciled);
           changed = true;
@@ -24,7 +24,7 @@ export const createDownloadsStore = () => {
       }
     }
     if (changed) {
-      setState("jobs", Array.from(jobsMap.values()));
+      setState((state) => { state.jobs = Array.from(jobsMap.values()); });
     }
   };
 
@@ -45,7 +45,7 @@ export const createDownloadsStore = () => {
   unsubscribes.push(
     DM.onRemoved((id) => {
       if (jobsMap.delete(id)) {
-        setState("jobs", Array.from(jobsMap.values()));
+        setState((state) => { state.jobs = Array.from(jobsMap.values()); });
       }
     })
   );

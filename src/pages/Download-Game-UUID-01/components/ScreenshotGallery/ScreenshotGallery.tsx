@@ -28,7 +28,7 @@ export function ScreenshotGallery(props: ScreenshotGalleryProps) {
         if (count > 0 && currentIndex() >= count) {
             setCurrentIndex(0);
         }
-    });
+    }, () => {});
 
     const startCycle = () => {
         if (props.autoPlayInterval && imageCount() > 1 && !isHovered()) {
@@ -94,7 +94,7 @@ export function ScreenshotGallery(props: ScreenshotGalleryProps) {
         if (imageCount() > 0) {
             startCycle();
         }
-    });
+    }, () => {});
 
     onCleanup(() => {
         clearInterval(cycleIntervalID);
@@ -110,13 +110,15 @@ export function ScreenshotGallery(props: ScreenshotGalleryProps) {
         <div class="flex flex-col">
             {/* Main Image */}
             <div
-                class="relative aspect-video rounded-xl transition-all duration-200 overflow-hidden bg-secondary-20/30 shadow-lg"
+                class={[
+                    "relative aspect-video rounded-xl transition-all duration-200 overflow-hidden bg-secondary-20/30 shadow-lg",
+                    {
+                        "ring ring-accent/60 scale-105 lg:scale-101": isHovered(),
+                    },
+                ]}
                 onTouchStart={handleTouchStart}
                 onTouchMove={handleTouchMove}
                 onTouchEnd={handleTouchEnd}
-                classList={{
-                    "ring ring-accent/60 scale-105 lg:scale-101": isHovered(),
-                }}
                 onMouseEnter={() => {
                     setIsHovered(true);
                     clearInterval(cycleIntervalID);

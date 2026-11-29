@@ -1,4 +1,4 @@
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
 import { message } from "@tauri-apps/plugin-dialog";
 import { showError } from "../../helpers/error";
 import Button from "../../components/UI/Button/Button";
@@ -7,7 +7,7 @@ import { Modal } from "../Modal/Modal";
 import { LibraryApi } from "../../api/library/api";
 import LabelCheckboxSettings from "../../pages/Settings-01/Settings-Categories/Components/UI/LabelCheckbox/LabelCheckbox";
 import { GameCollection } from "../../bindings";
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
 import { FolderPlus, Plus } from "lucide-solid";
 
 const createAddToCollectionPopup = (props: AddToCollectionProps) => {
@@ -51,7 +51,7 @@ const createAddToCollectionPopup = (props: AddToCollectionProps) => {
     props.action?.(addedTo);
   };
 
-  onMount(async () => {
+  onSettled(async () => {
     const allCollections = await libraryApi.getCollectionsList();
     const filtered = allCollections.filter(
       (c) => c.name !== "downloaded_games" && c.name !== "games_to_download"

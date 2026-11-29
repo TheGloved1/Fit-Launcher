@@ -1,10 +1,9 @@
 import {
   createSignal,
   createEffect,
-  on,
-  Show,
-  type JSX
+  Show
 } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 import { showError } from "../../../../helpers/error";
 import { DownloadSettings, DownloadSettingsPart } from "../../../../types/settings/types";
@@ -35,11 +34,10 @@ function DownloadConfigurationPage(props: { settingsPart: DownloadSettingsPart }
   }
 
   // Re-fetch settings when switching sub-pages (discards unsaved changes)
-  createEffect(on(
-    selectedPart,
-    () => { loadSettings(); },
-    { defer: false }
-  ));
+  createEffect(
+    () => selectedPart(),
+    () => { void loadSettings(); }
+  );
 
   const handleSwitchCheckChange = (path: string) => {
     setDirtyPaths(prev => new Set([...prev, path]));

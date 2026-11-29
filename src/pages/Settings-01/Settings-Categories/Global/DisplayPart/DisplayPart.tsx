@@ -1,4 +1,4 @@
-import { createSignal, onMount, createEffect, Show } from "solid-js";
+import { createSignal, onSettled, createEffect, Show } from "solid-js";
 import { load } from "@tauri-apps/plugin-store";
 import { DefaultTheme, defaultThemes } from "../../../../../types/theme";
 import type { GamehubSettings } from "../../../../../bindings";
@@ -18,7 +18,7 @@ export default function DisplayPart(props: SettingsSectionProps<GamehubSettings>
     const [currentTheme, setCurrentTheme] = createSignal<string>("Dark Purple");
     const [blurAmount, setBlurAmount] = createSignal<number>(5);
 
-    onMount(async () => {
+  onSettled(async () => {
         try {
             const allThemes = await themeAPI.getAllThemes();
             setNewThemes(allThemes.filter(t => !defaultThemes.includes(t as DefaultTheme)));
@@ -44,7 +44,7 @@ export default function DisplayPart(props: SettingsSectionProps<GamehubSettings>
         load("background_store.json", { autoSave: false, defaults: {} }).then(store => {
             store.set("blur_amount", blurAmount());
         });
-    });
+    }, () => {});
 
     return (
         <Show when={props.settings} fallback={<LoadingPage />}>

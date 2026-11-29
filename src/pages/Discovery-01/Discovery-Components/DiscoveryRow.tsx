@@ -4,7 +4,7 @@ import type { Game } from '../../../bindings';
 import { commands } from '../../../bindings';
 import { Bookmark, BookmarkCheck, Download, Star } from 'lucide-solid';
 import { LibraryApi } from '../../../api/library/api';
-import { useToast } from 'solid-notifications';
+import { useToast } from '../../../components/Notifications/Notifications';
 import LazyImage from '../../../components/LazyImage/LazyImage';
 import { parseGameSize, formatBytesToSize } from '../../../helpers/gameFilters';
 

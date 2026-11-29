@@ -2,7 +2,7 @@ import { createSignal, Show, } from "solid-js";
 import { X, AlertCircle, AlertTriangle, CheckCircle2, Info } from "lucide-solid";
 import Button from "../../components/UI/Button/Button";
 import { ModalPopupProps } from "../../types/popup";
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
 
 
 export function Modal<T extends unknown[]>(props: ModalPopupProps<T>) {

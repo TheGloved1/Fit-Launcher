@@ -1,4 +1,5 @@
-import { createSignal, createEffect, JSX, For, Show } from 'solid-js';
+import { createSignal, createEffect, For, Show } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 import { useNavigate } from '@solidjs/router';
 import { CircleArrowLeft, CircleArrowRight, MoveRight } from 'lucide-solid';
 import { SliderProps } from '../../types/components/types';
@@ -61,7 +62,7 @@ const Slider = (props: SliderProps): JSX.Element => {
         } else if (skipperRight?.style.display === 'none') {
             skipperRight.style.display = 'flex';
         }
-    });
+    }, () => {});
 
 
     return (

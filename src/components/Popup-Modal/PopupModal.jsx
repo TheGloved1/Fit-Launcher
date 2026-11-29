@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { createEffect, createSignal, onCleanup, onSettled } from "solid-js";
 import "./PopupModal.css";
 import '../../Pop-Ups/Download-PopUp/Download-PopUp.css';
 
@@ -11,7 +11,7 @@ const PopupModal = (props) => {
         } else {
             setIsVisible(false);
         }
-    });
+    }, () => {});
 
     const handleClose = () => {
         setIsVisible(false);
@@ -24,7 +24,7 @@ const PopupModal = (props) => {
         if (e.key === "Escape") handleClose();
     };
 
-    onMount(() => document.addEventListener("keydown", handleKeyDown));
+  onSettled(() => document.addEventListener("keydown", handleKeyDown));
     onCleanup(() => document.removeEventListener("keydown", handleKeyDown));
 
     return (

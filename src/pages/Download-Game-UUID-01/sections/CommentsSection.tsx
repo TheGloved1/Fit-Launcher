@@ -1,5 +1,6 @@
 
-import { createResource, For, Show } from "solid-js";
+import { For, Show } from "solid-js";
+import { createResource } from "../../../lib/solidCompat";
 import { InfoContainer } from "../components/InfoContainer"
 import { commands, Comments } from "../../../bindings";
 import { GameComment } from "../components/Messages/GameComment";

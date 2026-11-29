@@ -53,7 +53,7 @@ export default function PathInput(props: PathInputProps) {
         if (props.value) {
             validatePath(props.value);
         }
-    })
+    }, () => {})
 
     return (
         <div class={`relative w-full ${props.class || ""}`}>

@@ -1,4 +1,4 @@
-import { createSignal, onMount } from 'solid-js';
+import { createSignal, onSettled } from 'solid-js';
 import './ChangelogPopup.css';
 
 const ChangelogPopup = () => {
@@ -6,7 +6,7 @@ const ChangelogPopup = () => {
   const [isHidden, setIsHidden] = createSignal(false);
 
   // Check localStorage on mount to see if the changelog should be shown
-  onMount(() => {
+  onSettled(() => {
     const hideChangelog = localStorage.getItem('hideChangelog') === 'true';
     setIsHidden(hideChangelog);
     setIsVisible(!hideChangelog);

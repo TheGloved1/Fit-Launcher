@@ -1,5 +1,6 @@
-import { onMount, lazy, JSX, onCleanup } from 'solid-js';
-import { createMemoryHistory, MemoryRouter, Route } from '@solidjs/router';
+import { onSettled, lazy, onCleanup } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { createRouter, memoryHistory } from '@solidjs/router';
 import Topbar from './components/Topbar-01/Topbar';
 import '@fontsource-variable/mulish';
 import '@fontsource-variable/lexend';
@@ -10,7 +11,7 @@ import './App.css';
 import { check } from '@tauri-apps/plugin-updater';
 import { confirm, message } from '@tauri-apps/plugin-dialog';
 import { ThemeManagerApi } from './api/theme/api';
-import { Toaster, ToastProvider } from 'solid-notifications';
+import { ToastProvider } from './components/Notifications/Notifications';
 import { installerService } from './api/installer/api';
 import createChangelogPopup from './Pop-Ups/Changelog-PopUp/Changelog-PopUp';
 import { fetchLatestGithubRelease } from './api/changelog/api';
@@ -30,13 +31,13 @@ export const pageAbortController = new AbortController();
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 function App(props: { children: number | boolean | Node | JSX.ArrayElement | (string & {}) | null | undefined; }) {
   let cleanupInterval: number | undefined;
-  const memoryHistory = createMemoryHistory();
+  const appHistory = memoryHistory('/');
   const history = {
-    ...memoryHistory,
-    push: (path: string) => memoryHistory.set({ value: path }),
+    ...appHistory,
+    push: (path: string) => appHistory.set({ value: path }),
   };
 
-  onMount(async () => {
+  onSettled(async () => {
     initRouteObserver(history);
 
     let unlistenDeepLink: (() => void) | undefined;
@@ -168,14 +169,13 @@ function App(props: { children: number | boolean | Node | JSX.ArrayElement | (st
     { path: '*', component: lazy(() => import('./pages/Gamehub-01/Gamehub')) },
   ];
 
+  const Router = createRouter({ history: appHistory, routes: sidebarRoutes });
+
   return (
-    <MemoryRouter
-      history={history}
-      base="/"
-      root={(props) => {
+    <Router>
+      {(props) => {
         return (
-          <ToastProvider positionY='bottom' limit={3} theme="dark">
-            <Toaster />
+          <ToastProvider limit={3}>
             <div class="flex flex-col w-full h-screen bg-background text-text font-titles">
               <div class="background-style absolute inset-0 bg-cover bg-center -z-2 pointer-events-none">
                 <div class="background-blur-whole absolute inset-0 -z-1 pointer-events-none"></div>
@@ -191,11 +191,7 @@ function App(props: { children: number | boolean | Node | JSX.ArrayElement | (st
 
         );
       }}
-    >
-      {sidebarRoutes.map((route) => (
-        <Route path={route.path} component={route.component} />
-      ))}
-    </MemoryRouter>
+    </Router>
   );
 }
 

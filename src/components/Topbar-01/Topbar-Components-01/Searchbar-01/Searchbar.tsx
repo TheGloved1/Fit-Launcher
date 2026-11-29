@@ -1,4 +1,4 @@
-import { createSignal, createEffect, Show, onMount, For, onCleanup } from "solid-js";
+import { createSignal, createEffect, Show, onSettled, For, onCleanup } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import { Search, X, Sparkles, Loader2 } from "lucide-solid";
 import { commands } from "../../../../bindings";
@@ -33,7 +33,7 @@ export default function Searchbar(props: SearchbarProps) {
   let readyUnlisten: (() => void) | undefined;
   let errorUnlisten: (() => void) | undefined;
 
-  onMount(async () => {
+  onSettled(async () => {
     // Check if URL has a search parameter
     const urlParameter = getUrlParameter("url");
     if (urlParameter !== "") {
@@ -76,7 +76,7 @@ export default function Searchbar(props: SearchbarProps) {
 
   createEffect(() => {
     setShowDragonBallSVG(searchTerm().toLowerCase().includes("dragon ball"));
-  });
+  }, () => {});
 
   async function filterResults(query: string) {
     if (!query.trim()) {
@@ -149,7 +149,7 @@ export default function Searchbar(props: SearchbarProps) {
   createEffect(() => {
     searchTerm();
     setHighlightedIndex(-1);
-  });
+  }, () => {});
 
 
   return (
@@ -181,7 +181,7 @@ export default function Searchbar(props: SearchbarProps) {
           onInput={handleInputChange}
           onFocus={() => setIsFocused(true)}
           onBlur={() => setIsFocused(false)}
-          tabIndex={1}
+          tabindex={1}
           autocomplete="off"
           onKeyDown={(e) => {
             const results = searchResults();
@@ -223,7 +223,7 @@ export default function Searchbar(props: SearchbarProps) {
 
         <Show when={searchTerm().length > 0}>
           <button
-            tabIndex={-1}
+            tabindex={-1}
             onClick={clearSearch}
             class={`
               absolute right-3 p-1 rounded-full
@@ -268,7 +268,7 @@ export default function Searchbar(props: SearchbarProps) {
                   if (index() === highlightedIndex() && itemRef) {
                     itemRef.scrollIntoView({ block: "nearest" });
                   }
-                });
+                }, () => {});
 
                 return (
                   <li>

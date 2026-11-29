@@ -1,4 +1,4 @@
-import { createSignal, createEffect, on } from "solid-js";
+import { createSignal, createEffect } from "solid-js";
 import { NumericalInputProps } from "../../../types/components/types";
 import { getInputBorderClasses } from "../../../helpers/inputStyles";
 
@@ -7,15 +7,14 @@ export default function NumericalInput(props: NumericalInputProps) {
     const [localValue, setLocalValue] = createSignal<string>("");
 
     // Sync from props only when NOT focused
-    createEffect(on(
+    createEffect(
         () => props.value,
         (value) => {
             if (!isFocused()) {
                 setLocalValue(String(value ?? 0));
             }
-        },
-        { defer: false }
-    ));
+        }
+    );
 
     const handleInput = (e: InputEvent) => {
         const raw = (e.currentTarget as HTMLInputElement).value;

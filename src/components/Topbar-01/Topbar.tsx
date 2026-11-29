@@ -1,6 +1,5 @@
-import { A } from "@solidjs/router";
 import { Compass, Download, Home, Library, Maximize2, Minimize2, Minus, Settings, X } from "lucide-solid";
-import { createSignal, onMount, Show } from "solid-js";
+import { createSignal, onSettled, Show } from "solid-js";
 import Searchbar from "./Topbar-Components-01/Searchbar-01/Searchbar";
 import { listen, Event } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -97,7 +96,7 @@ export default function Topbar() {
 
 
 
-  onMount(async () => {
+  onSettled(async () => {
     setIsMaximized(await appWindow.isMaximized());
     setIsFullscreen(await appWindow.isFullscreen());
 
@@ -150,51 +149,50 @@ export default function Topbar() {
 
       {/* Middle Section - Navigation Links */}
       <div class="flex items-center gap-1 h-full" style="-webkit-app-region: no-drag;">
-        <A
+        <a
           href="/"
           class={`flex items-center gap-2 px-4 h-full transition-colors ${isActive("/") ? "text-accent border-b-2 border-accent" : "text-muted hover:text-text"
             }`}
-          end
         >
           <Home size={18} />
           <span class="font-medium">GameHub</span>
-        </A>
+        </a>
 
-        <A
+        <a
           href="/discovery-page"
           class={`flex items-center gap-2 px-4 h-full transition-colors ${isActive("/discovery-page") ? "text-accent border-b-2 border-accent" : "text-muted hover:text-text"
             }`}
         >
           <Compass size={18} />
           <span class="font-medium">Discovery</span>
-        </A>
+        </a>
 
-        <A
+        <a
           href="/library"
           class={`flex items-center gap-2 px-4 h-full transition-colors ${isActive("/library") ? "text-accent border-b-2 border-accent" : "text-muted hover:text-text"
             }`}
         >
           <Library size={18} />
           <span class="font-medium">Library</span>
-        </A>
+        </a>
 
-        <A
+        <a
           href="/downloads-page"
           class={`flex items-center gap-2 px-4 h-full transition-colors ${isActive("/downloads-page") ? "text-accent border-b-2 border-accent" : "text-muted hover:text-text"
             }`}
         >
           <Download size={18} />
           <span class="font-medium">Downloads</span>
-        </A>
+        </a>
 
-        <A
+        <a
           href="/settings"
           class={`flex items-center gap-2 px-4 h-full transition-colors ${isActive("/settings") ? "text-accent border-b-2 border-accent" : "text-muted hover:text-text"
             }`}
         >
           <Settings size={18} />
           <span class="font-medium">Settings</span>
-        </A>
+        </a>
       </div>
 
       {/* Left Section - Logo and Window Controls */}

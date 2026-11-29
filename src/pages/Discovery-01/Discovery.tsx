@@ -1,4 +1,5 @@
-import { createSignal, For, Suspense, createResource, lazy, createMemo, Show, onMount, onCleanup } from 'solid-js';
+import { createSignal, For, Loading, lazy, createMemo, Show, onSettled, onCleanup } from 'solid-js';
+import { createResource } from '../../lib/solidCompat';
 import type { Game } from '../../bindings';
 import LoadingPage from '../LoadingPage-01/LoadingPage';
 import { GamesCacheApi } from '../../api/cache/api';
@@ -44,7 +45,7 @@ export default function DiscoveryPage() {
   const [currentPage, setCurrentPage] = createSignal(1);
   const [scrollBehavior, setScrollBehavior] = createSignal<ScrollBehavior>('auto');
 
-  onMount(() => {
+  onSettled(() => {
     let unlisten: UnlistenFn | undefined;
     listen('discovery-ready', () => {
       gameCacheInst.clearCache('discovery');
@@ -88,7 +89,7 @@ export default function DiscoveryPage() {
   };
 
   return (
-    <Suspense fallback={<LoadingPage />}>
+    <Loading fallback={<LoadingPage />}>
       {/* Sticky Header */}
       <div class="sticky top-0 z-50 px-4 pt-8 bg-background/95 backdrop-blur-sm pb-4 border-b border-secondary-20/20 shadow-lg">
         <FilterBar
@@ -126,6 +127,6 @@ export default function DiscoveryPage() {
           </Show>
         </div>
       </div>
-    </Suspense>
+    </Loading>
   );
 }

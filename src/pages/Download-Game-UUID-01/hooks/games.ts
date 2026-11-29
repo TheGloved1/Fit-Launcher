@@ -2,16 +2,16 @@ import {
   Accessor,
   createEffect,
   createMemo,
-  createResource,
   createSignal,
   onCleanup,
 } from "solid-js";
+import { createResource } from "../../../lib/solidCompat";
 import { LibraryApi } from "../../../api/library/api";
 import { GamesCacheApi } from "../../../api/cache/api";
 import { listen } from "@tauri-apps/api/event";
 import { commands, DownloadedGame } from "../../../bindings";
 import * as Debrid from "../../../api/debrid/api";
-import { useToast } from "solid-notifications";
+import { useToast } from "../../../components/Notifications/Notifications";
 import {
   extractCompany,
   extractLanguage,
@@ -61,7 +61,7 @@ export const useGameImages = (href: () => string) => {
         }
       }
     );
-  });
+  }, () => {});
 
   onCleanup(() => unlisten?.());
 
@@ -118,7 +118,7 @@ export const useDebridCache = (
     onCleanup(() => {
       cancelled = true;
     });
-  });
+  }, () => {});
 
   return hasDebridCached;
 };
@@ -148,7 +148,7 @@ export const useFavorites = (
     } catch {
       setIsSaved(false);
     }
-  });
+  }, () => {});
 
   const toggle = async () => {
     const g = game();

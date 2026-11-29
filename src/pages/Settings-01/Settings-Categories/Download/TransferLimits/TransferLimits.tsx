@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { SettingsSectionProps } from "../../../../../types/settings/types";
 import PageGroup from "../../Components/PageGroup";
 import { TransferLimits } from "../../../../../bindings";

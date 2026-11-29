@@ -1,4 +1,5 @@
-import { createSignal, JSX, createEffect } from "solid-js";
+import { createSignal, createEffect } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { SettingsSectionProps } from "../../../../../types/settings/types";
 import PageGroup from "../../Components/PageGroup";
 import { General } from "../../../../../bindings";
@@ -17,7 +18,7 @@ export default function GeneralSettingsPart(props: SettingsSectionProps<General>
             setPath(downloadDir);
             setValid(true);
         }
-    });
+    }, () => {});
 
     return (
         <PageGroup title="Global Configuration">

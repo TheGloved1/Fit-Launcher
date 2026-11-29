@@ -1,4 +1,5 @@
-import { Accessor, JSX } from "solid-js";
+import { Accessor } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { DownloadedGame, Game, GameCollection } from "../bindings";
 import { PathInputProps, TextInputProps } from "./components/types";
 import { GameDetails } from "./game";

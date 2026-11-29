@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount } from "solid-js";
+import { createSignal, onCleanup, onSettled } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 
 type TauriDragDropEvent = {
@@ -16,7 +16,7 @@ export function useDropZone(onDrop: (paths: string[]) => void) {
     const checkHit = (x: number, y: number) =>
         ref && (ref === document.elementFromPoint(x, y) || ref.contains(document.elementFromPoint(x, y))) || false;
 
-    onMount(() => {
+    onSettled(() => {
         const unlistenDrop = listen<TauriDragDropEvent>("tauri://drag-drop", (e) => {
             const { x, y } = e.payload.position;
             if (checkHit(x, y)) {

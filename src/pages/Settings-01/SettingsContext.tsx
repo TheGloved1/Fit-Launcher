@@ -1,5 +1,6 @@
 import { createContext, useContext } from "solid-js";
-import { createSignal, JSX } from "solid-js";
+import { createSignal } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import type { SettingsContextType, SettingsGroup, SettingsPart } from "../../types/settings/types";
 
 const SettingsContext = createContext<SettingsContextType>();
@@ -9,14 +10,14 @@ export function SettingsProvider(props: { children: JSX.Element }) {
     const [activeGroup, setActiveGroup] = createSignal<SettingsGroup>("global");
 
     return (
-        <SettingsContext.Provider value={{
+        <SettingsContext value={{
             activeCategory,
             setActiveCategory,
             activeGroup,
             setActiveGroup
         }}>
             {props.children}
-        </SettingsContext.Provider>
+        </SettingsContext>
     );
 }
 

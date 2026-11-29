@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
 import { message } from "@tauri-apps/plugin-dialog";
 import { showError } from "../../helpers/error";
 import Searchbar from "../../components/Topbar-01/Topbar-Components-01/Searchbar-01/Searchbar";

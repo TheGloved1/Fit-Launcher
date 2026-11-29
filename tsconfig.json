@@ -1,11 +1,14 @@
 {
   "compilerOptions": {
+    "paths": {
+      "lucide-solid": ["./node_modules/@lucide/solid"]
+    },
     "target": "ESNext",
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "strict": true,
     "jsx": "preserve",
-    "jsxImportSource": "solid-js",
+    "jsxImportSource": "@solidjs/web",
     "allowJs": true,
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,

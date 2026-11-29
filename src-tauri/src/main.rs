@@ -15,6 +15,13 @@ pub use crate::utils::*;
 
 #[tokio::main]
 async fn main() {
+    // WebKitGTK's bundled ATK bridge can crash while registering with a host
+    // accessibility bus on some Linux desktop sessions. AppImages bundle the
+    // bridge, so let GTK use the host's accessibility configuration instead.
+    if std::env::var_os("APPIMAGE").is_some() || std::env::var_os("APPDIR").is_some() {
+        unsafe { std::env::set_var("NO_AT_BRIDGE", "1") };
+    }
+
     init_logging();
 
     if let Some(game_id) = std::env::args()

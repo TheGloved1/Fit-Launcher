@@ -1,4 +1,4 @@
-import { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { SettingsSectionProps } from "../../../../../types/settings/types";
 import LabelNumericalInput from "../../Components/UI/LabelNumericalInput/LabelNumericalInput";
 import PageGroup from "../../Components/PageGroup";

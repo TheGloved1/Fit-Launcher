@@ -1,4 +1,4 @@
-import { Accessor, createSignal, For, Match, onMount, Show, Switch } from "solid-js"
+import { Accessor, createSignal, For, Match, onSettled, Show, Switch } from "solid-js"
 import { DownloadedGame } from "../../../bindings"
 import { InfoContainer } from "../components/InfoContainer"
 
@@ -8,7 +8,7 @@ export type FeaturesSectionProps = {
 
 export const FeaturesSection = (props: FeaturesSectionProps) => {
     const [infoTab, setInfoTab] = createSignal<"game" | "repack">("game");
-    onMount(() => {
+  onSettled(() => {
         if (!props.game()?.gameplay_features) {
             setInfoTab("repack");
         } else {

@@ -1,4 +1,6 @@
-import { Switch, Match, Show, JSX, createResource, createEffect } from "solid-js";
+import { Switch, Match, Show, createEffect } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createResource } from "../../lib/solidCompat";
 import { useLocation } from "@solidjs/router";
 import LoadingPage from "../LoadingPage-01/LoadingPage";
 import { useDebridCache, useFavorites, useGameDatabase, useGameDetails, useGameImages, useGameResource } from "./hooks/games";
@@ -72,7 +74,7 @@ const DownloadGameUUIDPage = () => {
             })
 
         }
-    });
+    }, () => {});
 
     return (
         <Switch>

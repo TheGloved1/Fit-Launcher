@@ -1,6 +1,6 @@
-import { createSignal, onMount, Show, Component, For } from "solid-js";
+import { createSignal, onSettled, Show, Component, For } from "solid-js";
 import { showError } from "../../helpers/error";
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
 import {
   Loader2,
   AlertCircle,
@@ -63,7 +63,7 @@ export default function createDownloadPopup(props: DownloadPopupProps) {
 
 
 
-    onMount(async () => {
+    onSettled(async () => {
       try {
         const downloadSettings = await DownloadSettingsApi.getDownloadSettings();
         const settings = await GlobalSettingsApi.getInstallationSettings();

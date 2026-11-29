@@ -1,3 +1,3 @@
-import { createStore } from "solid-js/store";
+import { createStore } from "solid-js";
 
 export const [routeHistory, setRouteHistory] = createStore<string[]>([]);

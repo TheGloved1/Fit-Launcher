@@ -1,5 +1,5 @@
-import { createSignal, onMount, Show, For } from "solid-js";
-import { render } from "solid-js/web";
+import { createSignal, onSettled, Show, For } from "solid-js";
+import { render } from "@solidjs/web";
 import { Modal } from "../Modal/Modal";
 import { Info, ExternalLink, AlertCircle, Tag, Calendar } from "lucide-solid";
 import { ChangelogEntry } from "../../api/changelog/api";
@@ -420,7 +420,7 @@ const ChangelogPopup = (props: ChangelogPopupProps) => {
     const [loading, setLoading] = createSignal(true);
     const [error, setError] = createSignal<string | null>(null);
 
-    onMount(async () => {
+    onSettled(async () => {
         try {
             const data = await props.fetchChangelog();
             // transform bodies before setting state

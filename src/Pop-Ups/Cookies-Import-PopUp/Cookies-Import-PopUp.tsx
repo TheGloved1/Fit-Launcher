@@ -1,5 +1,5 @@
-import { createSignal, onMount, Show } from "solid-js";
-import { render } from "solid-js/web";
+import { createSignal, onSettled, Show } from "solid-js";
+import { render } from "@solidjs/web";
 import { UploadCloud } from "lucide-solid";
 import { PopupProps } from "../../types/popup";
 import { Modal } from "../Modal/Modal";
@@ -51,7 +51,7 @@ export default function createCookiesImportPopup(props: PopupProps<[File]>) {
         });
 
 
-        onMount(() => {
+        onSettled(() => {
             console.log("Ready to import cookies");
         });
 

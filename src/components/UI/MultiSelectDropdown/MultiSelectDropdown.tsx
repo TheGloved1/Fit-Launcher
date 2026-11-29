@@ -1,5 +1,6 @@
 import { ChevronDown, X, Check } from "lucide-solid";
-import { createSignal, For, Show, JSX } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { MultiSelectDropdownProps } from "../../../types/components/types";
 
 export default function MultiSelectDropdown(props: MultiSelectDropdownProps): JSX.Element {

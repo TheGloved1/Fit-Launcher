@@ -1,4 +1,5 @@
-import { Accessor, For, JSX, Match, Show, Switch } from "solid-js"
+import { Accessor, For, Match, Show, Switch } from "solid-js"
+import type { JSX } from "@solidjs/web";
 import { DownloadedGame } from "../../../bindings";
 import { extractMainTitle } from "../../../helpers/format";
 import Button from "../../../components/UI/Button/Button";

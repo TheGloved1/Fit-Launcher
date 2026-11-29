@@ -1,4 +1,5 @@
-import { onMount, type JSX } from "solid-js";
+import { onSettled } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import DownloadConfigurationPage from "./Settings-Categories/Download/Download";
 import GlobalSettingsPage from "./Settings-Categories/Global/GlobalSettingsPage";
 import DebridSettingsPage from "./Settings-Categories/Debrid/DebridSettings";
@@ -61,7 +62,7 @@ function SettingsContent(): JSX.Element {
 function SettingsSidebar(): JSX.Element {
   const { setActiveCategory, setActiveGroup } = useSettingsContext();
 
-  onMount(() => {
+  onSettled(() => {
     handleActivateElem("settings-display", "global-display");
   });
 

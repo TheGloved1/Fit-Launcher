@@ -97,7 +97,7 @@ export default function CollectionList(props: CollectionListProps) {
 
     createEffect(() => {
         setGamesList(props.collectionGamesList());
-    });
+    }, () => {});
 
     return (
         <div class="w-full rounded-xl border border-secondary-20 overflow-hidden bg-background-70 mb-4 h-full">
