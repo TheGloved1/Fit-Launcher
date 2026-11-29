@@ -38,7 +38,7 @@ export default function CollectionList(props: CollectionListProps) {
         if (!clicked() && props.collectionName === "games_to_download") {
             setClicked(true);
             const uuid = await commands.hashUrl(gameHref);
-            navigate(`/game/${uuid}`, {
+            navigate(`/game/${uuid}?href=${encodeURIComponent(gameHref)}`, {
                 state: { gameHref, gameTitle, filePath }
             });
         }

@@ -133,7 +133,7 @@ export default function Searchbar(props: SearchbarProps) {
 
       if (isTopBar && navigate) {
         const uuid = await commands.hashUrl(entry.href);
-        navigate(`/game/${uuid}`, {
+        navigate(`/game/${uuid}?href=${encodeURIComponent(entry.href)}`, {
           state: { gameHref: entry.href, gameTitle: entry.title, filePath: "" }
         });
         clearSearch();

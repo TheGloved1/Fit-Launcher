@@ -28,7 +28,7 @@ const COMMENTS_POPUP_SHOWN_KEY = "gamehub_comments_popup_seen" as const;
 
 const DownloadGameUUIDPage = () => {
     const location = useLocation<GamePageState>();
-    const gameHref = () => location.state?.gameHref ?? "";
+    const gameHref = () => location.state?.gameHref ?? new URLSearchParams(location.search).get("href") ?? "";
 
     const game = useGameResource(gameHref);
     const images = useGameImages(gameHref);

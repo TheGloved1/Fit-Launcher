@@ -44,7 +44,7 @@ export default function DiscoveryRow(props: DiscoveryRowProps) {
 
     const handleGoToGame = async () => {
         const uuid = await commands.hashUrl(props.game.href);
-        navigate(`/game/${uuid}`, { state: { gameHref: props.game.href, gameTitle: props.game.title } });
+        navigate(`/game/${uuid}?href=${encodeURIComponent(props.game.href)}`, { state: { gameHref: props.game.href, gameTitle: props.game.title } });
     };
 
 

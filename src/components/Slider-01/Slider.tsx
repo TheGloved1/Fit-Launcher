@@ -16,7 +16,7 @@ const Slider = (props: SliderProps): JSX.Element => {
         if (!clicked()) {
             setClicked(true);
             const uuid = await commands.hashUrl(gameHref);
-            navigate(`/game/${uuid}`, {
+            navigate(`/game/${uuid}?href=${encodeURIComponent(gameHref)}`, {
                 state: { gameHref, gameTitle, filePath }
             });
         }

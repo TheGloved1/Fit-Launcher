@@ -50,7 +50,7 @@ export default function PopularGames() {
     const game = current();
     if (!game) return;
     const uuid = await commands.hashUrl(game.href);
-    navigate(`/game/${uuid}`, { state: { gameHref: game.href, gameTitle: game.title } });
+    navigate(`/game/${uuid}?href=${encodeURIComponent(game.href)}`, { state: { gameHref: game.href, gameTitle: game.title } });
   };
 
   const prev = () => setSelected(i => (i - 1 + popular().length) % popular().length);

@@ -76,7 +76,7 @@ export default function GameDownloadedItem(props: {
     if (!clicked()) {
       setClicked(true);
       const uuid = await commands.hashUrl(gameHref);
-      navigate(`/game/${uuid}`, {
+      navigate(`/game/${uuid}?href=${encodeURIComponent(gameHref)}`, {
         state: { gameHref, gameTitle, filePath: "" }
       });
     }
