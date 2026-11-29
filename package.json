@@ -8,6 +8,8 @@
     "start": "vite",
     "dev": "vite",
     "build": "vite build",
+    "build:appimage": "bun run tauri build --bundles appimage",
+    "appimage": "bash scripts/build-and-run-appimage.sh",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src --max-warnings 0",
     "bindings:generate": "bash scripts/generate-bindings.sh",
