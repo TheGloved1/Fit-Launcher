@@ -1,3 +1,14 @@
+# [0.2.1] - 2026-11-29
+
+## Fixed
+
+- load release history and game pages safely
+
+## Other
+
+- add AppImage build and run command
+
+
 # [0.2.0] - 2026-11-29
 
 ## Added
