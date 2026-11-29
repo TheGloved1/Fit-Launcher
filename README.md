@@ -163,7 +163,9 @@ workflow. The workflow builds, validates, and publishes canonical `.deb`,
 `.AppImage`, and `.rpm` assets:
 
 ```bash
-bun run release patch beta
+bun run release patch
+# or use an explicit prerelease
+bun run release 0.1.1-beta.1
 ```
 
 Use `bun run release --help` for explicit versions, dry runs, changelog
