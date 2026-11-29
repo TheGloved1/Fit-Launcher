@@ -1,3 +1,14 @@
+# [0.2.0] - 2026-11-29
+
+## Added
+
+- update Linux launcher dependencies
+
+## Other
+
+- cache bun and rust builds
+
+
 # [0.1.1] - 2026-11-29
 
 ## Added
@@ -18,4 +29,3 @@
 - mark only beta tags as prereleases
 - use stable Linux asset names
 - port complete release helper workflow
-
