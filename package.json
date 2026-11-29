@@ -13,6 +13,10 @@
     "bindings:generate": "bash scripts/generate-bindings.sh",
     "bindings:check": "bash scripts/check-bindings.sh",
     "validate:linux-bundle": "bash scripts/validate-linux-bundle.sh",
+    "sync-version": "bun scripts/sync-version.js",
+    "release": "bun scripts/release.ts",
+    "release:no-changelog": "bun scripts/release.ts --no-changelog",
+    "push-tags": "git push origin master --tags",
     "serve": "vite preview",
     "tauri": "tauri",
     "prepare": "husky"

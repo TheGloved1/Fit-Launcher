@@ -38,7 +38,9 @@
   "plugins": {
     "deep-link": {
       "desktop": {
-        "schemes": ["fitlauncher"]
+        "schemes": [
+          "fitlauncher"
+        ]
       }
     },
     "updater": {

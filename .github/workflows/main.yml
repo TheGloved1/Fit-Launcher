@@ -1,25 +1,31 @@
-name: 'publish-linux'
+name: Release
 
 on:
-  workflow_dispatch:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
+
+env:
+  APP_NAME: Fit Launcher
 
 jobs:
-  publish-linux:
+  build:
     permissions:
-      contents: write
-
+      contents: read
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: setup Bun
+      - name: Setup Bun
         uses: oven-sh/setup-bun@v2
 
-      - name: install Linux dependencies
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -31,63 +37,143 @@ jobs:
             patchelf \
             rpm
 
-      - name: install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: './src-tauri -> target'
-
-      - name: install frontend dependencies
-        run: bun install --frozen-lockfile
-
-      - name: build frontend
-        run: bun run build
-
-      - name: typecheck frontend
-        run: bun run typecheck
-
-      - name: lint frontend
-        run: bun run lint
-
-      - name: verify generated Tauri bindings
-        run: bun run bindings:check
-
-      - name: check Rust workspace
-        run: cargo check --manifest-path src-tauri/Cargo.toml
-
-      - name: lint Rust workspace
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-
-      - name: test Rust workspace
-        run: cargo test --manifest-path src-tauri/Cargo.toml --workspace
-
-      - name: build and publish Linux bundles
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          tagName: v__VERSION__
-          releaseName: 'App v__VERSION__'
-          releaseBody: 'Linux packages: .deb, .AppImage, and .rpm.'
-          releaseDraft: true
-          prerelease: false
-          args: '--config src-tauri/tauri.linux.conf.json'
-
-      - name: validate Linux bundle metadata
-        run: bun run validate:linux-bundle src-tauri/target/release/bundle
-
-      - name: smoke test Debian install, upgrade, and removal
+      - name: Verify tag matches package.json
         shell: bash
         run: |
           set -euo pipefail
-          deb_file="$(find src-tauri/target/release/bundle/deb -maxdepth 1 -type f -name '*.deb' -print -quit)"
-          package_name="$(dpkg-deb --field "$deb_file" Package)"
-          sudo apt-get install -y "$deb_file"
-          sudo apt-get install -y "$deb_file"
-          test "$(dpkg-query -W -f='\${Status}' "$package_name")" = "install ok installed"
-          sudo apt-get remove -y "$package_name"
-          ! dpkg-query -W "$package_name" >/dev/null 2>&1
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            tag_version="${GITHUB_REF_NAME#v}"
+            package_version="$(bun -e "console.log(require('./package.json').version)")"
+            [[ "$tag_version" == "$package_version" ]] || {
+              echo "Tag version ($tag_version) does not match package.json ($package_version)"
+              exit 1
+            }
+            echo "Version OK: $package_version"
+          else
+            echo "Manual dispatch from ${GITHUB_REF_NAME}; skipping tag check"
+          fi
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Sync version to Rust and Tauri
+        run: bun run sync-version
+
+      - name: Build frontend
+        run: bun run build
+
+      - name: Typecheck frontend
+        run: bun run typecheck
+
+      - name: Lint frontend
+        run: bun run lint
+
+      - name: Verify generated Tauri bindings
+        run: bun run bindings:check
+
+      - name: Check Rust workspace
+        run: cargo check --manifest-path src-tauri/Cargo.toml
+
+      - name: Lint Rust workspace
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Test Rust workspace
+        run: cargo test --manifest-path src-tauri/Cargo.toml --workspace
+
+      - name: Build Linux bundles
+        run: bun tauri build --config src-tauri/tauri.linux.conf.json --bundles deb appimage rpm
+
+      - name: Validate Linux bundle metadata
+        run: bun run validate:linux-bundle src-tauri/target/release/bundle
+
+      - name: Rename bundles to canonical names
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle_dir="src-tauri/target/release/bundle"
+          safe_name="${APP_NAME// /_}"
+          shopt -s nullglob
+          for pair in \
+            "$bundle_dir/deb"/*.deb:"$bundle_dir/deb/${safe_name}.deb" \
+            "$bundle_dir/appimage"/*.AppImage:"$bundle_dir/appimage/${safe_name}.AppImage" \
+            "$bundle_dir/rpm"/*.rpm:"$bundle_dir/rpm/${safe_name}.rpm"; do
+            source="${pair%%:*}"
+            target="${pair#*:}"
+            [[ -f "$source" ]] || continue
+            echo "Renaming $(basename "$source") -> $(basename "$target")"
+            mv "$source" "$target"
+          done
+
+      - name: Upload Linux bundle artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundles-linux-x86_64
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/rpm/*.rpm
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download Linux bundles
+        uses: actions/download-artifact@v4
+        with:
+          name: bundles-linux-x86_64
+          path: bundles-linux-x86_64
+
+      - name: Create or reuse draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          notes_file="changelogs/${tag}.md"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; reusing it"
+          else
+            args=(--draft --generate-notes)
+            [[ "$tag" == *-beta.* || "$tag" == *-alpha.* ]] && args+=(--prerelease)
+            [[ -f "$notes_file" ]] && args+=(--notes-file "$notes_file")
+            gh release create "$tag" "${args[@]}"
+          fi
+
+      - name: Upload Linux bundles
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find bundles-linux-x86_64 -type f \( \
+            -name '*.deb' -o -name '*.AppImage' -o -name '*.rpm' \) | sort)
+          [[ "${#files[@]}" -eq 3 ]] || {
+            echo "Expected exactly 3 Linux bundles, found ${#files[@]}"
+            printf '%s\n' "${files[@]}"
+            exit 1
+          }
+          for file in "${files[@]}"; do
+            for attempt in 1 2 3; do
+              echo "Uploading $file (attempt $attempt/3)"
+              if timeout 30s gh release upload "$GITHUB_REF_NAME" "$file" --clobber; then
+                break
+              fi
+              [[ "$attempt" -lt 3 ]] || exit 1
+              sleep $((attempt * 30))
+            done
+          done
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false

@@ -156,6 +156,19 @@ Linux CI also runs the full Cargo workspace tests, Clippy with warnings
 denied, binding drift checks, and Debian package install/reinstall/removal
 smoke tests.
 
+### Linux releases
+
+Release tags use the Bun release helper and trigger the Linux-only GitHub
+workflow. The workflow builds, validates, and publishes canonical `.deb`,
+`.AppImage`, and `.rpm` assets:
+
+```bash
+bun run release patch beta
+```
+
+Use `bun run release --help` for explicit versions, dry runs, changelog
+options, and local-only tagging.
+
 ## Create your own themes !
 Now you can even customize the launcher to your liking, you can go check the tutorial on how to create a theme in doc/theme_creation.md
 
