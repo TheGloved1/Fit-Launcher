@@ -53,10 +53,11 @@ async function ask(question: string): Promise<string> {
 }
 
 function run(command: string, commandArgs: string[], quiet = false): string {
-  return execFileSync(command, commandArgs, {
+  const result = execFileSync(command, commandArgs, {
     encoding: 'utf8',
     stdio: quiet ? ['ignore', 'pipe', 'ignore'] : 'inherit',
-  }).trim();
+  });
+  return typeof result === 'string' ? result.trim() : '';
 }
 
 function tryRun(command: string, commandArgs: string[]): string | null {
