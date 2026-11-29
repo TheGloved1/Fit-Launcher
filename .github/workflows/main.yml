@@ -5,7 +5,7 @@ on:
     tags: ['v*']
 
 env:
-  APP_NAME: Fit Launcher
+  ASSET_NAME: FitLauncher
 
 jobs:
   build:
@@ -93,18 +93,22 @@ jobs:
         run: |
           set -euo pipefail
           bundle_dir="src-tauri/target/release/bundle"
-          safe_name="${APP_NAME// /_}"
-          shopt -s nullglob
-          for pair in \
-            "$bundle_dir/deb"/*.deb:"$bundle_dir/deb/${safe_name}.deb" \
-            "$bundle_dir/appimage"/*.AppImage:"$bundle_dir/appimage/${safe_name}.AppImage" \
-            "$bundle_dir/rpm"/*.rpm:"$bundle_dir/rpm/${safe_name}.rpm"; do
-            source="${pair%%:*}"
-            target="${pair#*:}"
-            [[ -f "$source" ]] || continue
-            echo "Renaming $(basename "$source") -> $(basename "$target")"
-            mv "$source" "$target"
-          done
+          rename_bundle() {
+            local directory="$1"
+            local pattern="$2"
+            local target="$3"
+            mapfile -t files < <(find "$directory" -maxdepth 1 -type f -name "$pattern" -print)
+            [[ "${#files[@]}" -eq 1 ]] || {
+              echo "Expected exactly one $pattern in $directory, found ${#files[@]}"
+              printf '%s\n' "${files[@]}"
+              exit 1
+            }
+            echo "Renaming $(basename "${files[0]}") -> $target"
+            mv "${files[0]}" "$directory/$target"
+          }
+          rename_bundle "$bundle_dir/deb" '*.deb' "${ASSET_NAME}.deb"
+          rename_bundle "$bundle_dir/appimage" '*.AppImage' "${ASSET_NAME}.AppImage"
+          rename_bundle "$bundle_dir/rpm" '*.rpm' "${ASSET_NAME}.rpm"
 
       - name: Upload Linux bundle artifacts
         uses: actions/upload-artifact@v4
