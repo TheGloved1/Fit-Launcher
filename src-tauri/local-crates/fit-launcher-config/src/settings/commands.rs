@@ -425,12 +425,29 @@ fn logs_opener() -> &'static str {
 #[tauri::command]
 #[specta]
 pub fn read_recent_log() -> Result<String, String> {
-    let path = BaseDirs::new()
+    let logs_dir = BaseDirs::new()
         .ok_or_else(|| "Could not determine base directories".to_string())?
         .config_dir()
         .join("fitlauncher")
-        .join("logs")
-        .join("app.log");
+        .join("logs");
+    let path = fs::read_dir(&logs_dir)
+        .map_err(|error| error.to_string())?
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            (path.extension().and_then(|extension| extension.to_str()) == Some("log")
+                && path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with("app-")))
+            .then_some(path)
+        })
+        .max_by_key(|path| {
+            fs::metadata(path)
+                .and_then(|metadata| metadata.modified())
+                .ok()
+        })
+        .ok_or_else(|| "No application session log exists yet".to_string())?;
     let content = fs::read_to_string(path).map_err(|error| error.to_string())?;
     let start = content
         .char_indices()
