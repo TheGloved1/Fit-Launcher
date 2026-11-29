@@ -173,6 +173,19 @@ pub async fn aria2_client_from_config(
     let download_location = &config.general.download_dir;
     let mut guard = ARIA2_DAEMON.lock().await;
 
+    std::fs::create_dir_all(download_location).with_context(|| {
+        format!(
+            "Failed to create aria2 download directory: {}",
+            download_location.display()
+        )
+    })?;
+    if let Some(parent) = Path::new(session_path.as_ref()).parent() {
+        std::fs::create_dir_all(parent).context("Failed to create aria2 session directory")?;
+    }
+    if let Some(parent) = Path::new(log_path.as_ref()).parent() {
+        std::fs::create_dir_all(parent).context("Failed to create aria2 log directory")?;
+    }
+
     // check if we have an existing daemon and try to connect
     if let Some((_, _, daemon_port)) = guard.as_ref() {
         match aria2_ws::Client::connect(
