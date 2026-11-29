@@ -8,10 +8,12 @@ import createBasicChoicePopup from "../../Pop-Ups/Basic-Choice-PopUp/Basic-Choic
 import { GlobalSettingsApi } from "../../api/settings/api";
 import { commands } from "../../bindings";
 import { routeHistory } from "../../stores/routeStore";
+import { useNavigate } from "@solidjs/router";
 
 export default function Topbar() {
   const [isMaximized, setIsMaximized] = createSignal(false);
   const [isFullscreen, setIsFullscreen] = createSignal(false);
+  const navigate = useNavigate();
 
   const isActive = (path: string) => {
     return routeHistory.at(-1) === path;
@@ -149,50 +151,55 @@ export default function Topbar() {
 
       {/* Middle Section - Navigation Links */}
       <div class="flex items-center gap-1 h-full" style="-webkit-app-region: no-drag;">
-        <a
-          href="/"
+        <button
+          type="button"
+          onClick={() => navigate("/")}
           class={`flex items-center gap-2 px-4 h-full transition-colors ${isActive("/") ? "text-accent border-b-2 border-accent" : "text-muted hover:text-text"
             }`}
         >
           <Home size={18} />
           <span class="font-medium">GameHub</span>
-        </a>
+        </button>
 
-        <a
-          href="/discovery-page"
+        <button
+          type="button"
+          onClick={() => navigate("/discovery-page")}
           class={`flex items-center gap-2 px-4 h-full transition-colors ${isActive("/discovery-page") ? "text-accent border-b-2 border-accent" : "text-muted hover:text-text"
             }`}
         >
           <Compass size={18} />
           <span class="font-medium">Discovery</span>
-        </a>
+        </button>
 
-        <a
-          href="/library"
+        <button
+          type="button"
+          onClick={() => navigate("/library")}
           class={`flex items-center gap-2 px-4 h-full transition-colors ${isActive("/library") ? "text-accent border-b-2 border-accent" : "text-muted hover:text-text"
             }`}
         >
           <Library size={18} />
           <span class="font-medium">Library</span>
-        </a>
+        </button>
 
-        <a
-          href="/downloads-page"
+        <button
+          type="button"
+          onClick={() => navigate("/downloads-page")}
           class={`flex items-center gap-2 px-4 h-full transition-colors ${isActive("/downloads-page") ? "text-accent border-b-2 border-accent" : "text-muted hover:text-text"
             }`}
         >
           <Download size={18} />
           <span class="font-medium">Downloads</span>
-        </a>
+        </button>
 
-        <a
-          href="/settings"
+        <button
+          type="button"
+          onClick={() => navigate("/settings")}
           class={`flex items-center gap-2 px-4 h-full transition-colors ${isActive("/settings") ? "text-accent border-b-2 border-accent" : "text-muted hover:text-text"
             }`}
         >
           <Settings size={18} />
           <span class="font-medium">Settings</span>
-        </a>
+        </button>
       </div>
 
       {/* Left Section - Logo and Window Controls */}
