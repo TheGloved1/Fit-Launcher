@@ -172,7 +172,14 @@ bun run release 0.1.1-beta.1
 ```
 
 Use `bun run release --help` for explicit versions, dry runs, changelog
-options, and local-only tagging.
+options, local-only tagging, changelog previews/regeneration, workflow status,
+and release undo support. Useful shortcuts include:
+
+```bash
+bun run release:changelog
+bun run release:status --once
+bun run release:undo
+```
 
 ## Create your own themes !
 Now you can even customize the launcher to your liking, you can go check the tutorial on how to create a theme in doc/theme_creation.md
