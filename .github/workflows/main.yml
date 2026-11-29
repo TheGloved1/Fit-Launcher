@@ -146,7 +146,7 @@ jobs:
             echo "Release $tag already exists; reusing it"
           else
             args=(--draft --generate-notes)
-            [[ "$tag" == *-beta.* || "$tag" == *-alpha.* ]] && args+=(--prerelease)
+            [[ "$tag" =~ -beta\.[0-9]+$ ]] && args+=(--prerelease)
             [[ -f "$notes_file" ]] && args+=(--notes-file "$notes_file")
             gh release create "$tag" "${args[@]}"
           fi
@@ -181,7 +181,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+          if [[ "$GITHUB_REF_NAME" =~ -beta\.[0-9]+$ ]]; then
             gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease=true --latest=false
           else
             gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease=false --latest=true
