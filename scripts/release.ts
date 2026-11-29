@@ -43,19 +43,38 @@ function formatVersion(version: ParsedVersion): string {
   return version.prerelease ? `${base}-${version.prerelease}` : base;
 }
 
-function resolveNextVersion(current: string, bump: string): string {
+function resolveNextVersion(current: string, bump: string, beta = false): string {
   const version = parseVersion(current);
+  if (bump === 'beta') {
+    const existingBeta = version.prerelease?.match(/^beta\.(\d+)$/);
+    if (version.prerelease && !existingBeta) {
+      throw new Error(`Cannot increment non-beta prerelease: ${version.prerelease}`);
+    }
+    return formatVersion({
+      major: version.major,
+      minor: version.minor,
+      patch: existingBeta ? version.patch : version.patch + 1,
+      prerelease: `beta.${existingBeta ? Number(existingBeta[1]) + 1 : 1}`,
+    });
+  }
+
+  let next: ParsedVersion;
   switch (bump) {
     case 'major':
-      return formatVersion({ major: version.major + 1, minor: 0, patch: 0, prerelease: null });
+      next = { major: version.major + 1, minor: 0, patch: 0, prerelease: null };
+      break;
     case 'minor':
-      return formatVersion({ major: version.major, minor: version.minor + 1, patch: 0, prerelease: null });
+      next = { major: version.major, minor: version.minor + 1, patch: 0, prerelease: null };
+      break;
     case 'patch':
-      return formatVersion({ major: version.major, minor: version.minor, patch: version.patch + 1, prerelease: null });
+      next = { major: version.major, minor: version.minor, patch: version.patch + 1, prerelease: null };
+      break;
     default:
       parseVersion(bump);
       return bump;
   }
+  if (beta) next.prerelease = 'beta.1';
+  return formatVersion(next);
 }
 
 function generateChangelog(version: string): { full: string; body: string } {
@@ -99,6 +118,8 @@ Semantic-version bumps:
   major                Bump major (0.1.0 -> 1.0.0)
   minor                Bump minor (0.1.0 -> 0.2.0)
   patch                Bump patch (0.1.0 -> 0.1.1)
+  patch beta           Start a beta (0.1.0 -> 0.1.1-beta.1)
+  beta                 Increment a beta (0.1.1-beta.1 -> 0.1.1-beta.2)
   X.Y.Z                Use an explicit stable version
   X.Y.Z-prerelease     Use an explicit prerelease version
 
@@ -119,8 +140,12 @@ if (args.includes('--help') || args.includes('-h')) showUsage();
 
 const packageJson = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string };
 const current = packageJson.version;
-const bump = positional[0] ?? 'patch';
-const next = resolveNextVersion(current, bump);
+const betaModifier = positional.includes('beta');
+const bump = positional.find((value) => value !== 'beta') ?? (betaModifier ? 'beta' : 'patch');
+if (betaModifier && bump !== 'beta' && !['major', 'minor', 'patch'].includes(bump)) {
+  throw new Error('The beta modifier can only be used with major, minor, or patch.');
+}
+const next = resolveNextVersion(current, bump, betaModifier && bump !== 'beta');
 
 console.log(`  bump type : ${bump}`);
 console.log(`  current   : ${current}`);

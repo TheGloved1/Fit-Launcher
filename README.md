@@ -164,6 +164,9 @@ workflow. The workflow builds, validates, and publishes canonical `.deb`,
 
 ```bash
 bun run release patch
+# or start/increment a beta series
+bun run release patch beta
+bun run release beta
 # or use an explicit prerelease
 bun run release 0.1.1-beta.1
 ```
