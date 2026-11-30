@@ -1,4 +1,4 @@
-import { createSignal, For, Loading, lazy, createMemo, Show, onSettled, onCleanup } from 'solid-js';
+import { createSignal, For, Loading, lazy, createMemo, Show, onSettled } from 'solid-js';
 import { createResource } from '../../lib/solidCompat';
 import type { Game } from '../../bindings';
 import LoadingPage from '../LoadingPage-01/LoadingPage';
@@ -59,7 +59,9 @@ export default function DiscoveryPage() {
     const mediaQueryScrollListener = (e: MediaQueryListEvent) => setScrollBehavior(mapMotionToBehavior(e.matches));
     mediaQuery.addEventListener('change', mediaQueryScrollListener);
 
-    onCleanup(() => { unlisten?.(); mediaQuery.removeEventListener('change', mediaQueryScrollListener); });
+    // Solid 2 forbids registering onCleanup from inside onSettled. Returning
+    // the cleanup keeps it owned by this component without halting reactivity.
+    return () => { unlisten?.(); mediaQuery.removeEventListener('change', mediaQueryScrollListener); };
   });
 
   // Derived state

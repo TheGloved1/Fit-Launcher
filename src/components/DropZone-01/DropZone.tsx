@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onSettled } from "solid-js";
+import { createSignal, onSettled } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 
 type TauriDragDropEvent = {
@@ -30,10 +30,12 @@ export function useDropZone(onDrop: (paths: string[]) => void) {
             setDragIn(checkHit(x, y));
         });
 
-        onCleanup(() => {
+        // Return cleanup from onSettled; Solid 2 forbids registering onCleanup
+        // from within the settled callback's forbidden scope.
+        return () => {
             unlistenDrop.then((unsub) => unsub());
             unlistenOver.then((unsub) => unsub());
-        });
+        };
     });
 
     return {

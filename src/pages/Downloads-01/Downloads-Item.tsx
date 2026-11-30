@@ -1,4 +1,4 @@
-import { Component, createMemo, createSignal, Show, onSettled, onCleanup, Accessor, createEffect } from "solid-js";
+import { Component, createMemo, createSignal, Show, onSettled, Accessor, createEffect } from "solid-js";
 import { HardDrive, ArrowDown, ArrowUp, ChevronUp, ChevronDown, Folder, Pause, Play, Settings, Trash2, RefreshCw, AlertTriangle } from "lucide-solid";
 import { InstallationApi } from "../../api/installation/api";
 import { installerService } from "../../api/installer/api";
@@ -78,12 +78,14 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
             unsubInstaller = unsub;
         });
 
-        onCleanup(() => {
+        // Return cleanup from onSettled; Solid 2 disallows calling onCleanup
+        // while the settled callback itself is executing.
+        return () => {
             unsubUpdate();
             unsubComplete();
             unsubRemove();
             unsubInstaller?.();
-        });
+        };
     });
 
 

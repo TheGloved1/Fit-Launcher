@@ -47,10 +47,12 @@ export function GamehubProvider(props: { children: JSX.Element }) {
   const [filters, setFilters] = createSignal<FilterState>(DEFAULT_FILTER_STATE);
 
   onSettled(() => {
+    let unlisten: (() => void) | undefined;
     listen('backend-ready', () => {
       cache.clearCache();
       refetch();
-    });
+    }).then((fn) => { unlisten = fn; });
+    return () => unlisten?.();
   });
 
   // Accessors for each category
