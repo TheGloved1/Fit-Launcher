@@ -16,7 +16,10 @@ export function createResource<T, S = T>(
   maybeFetcher?: (source: S) => Promise<T> | T,
 ): [Resource<T>, { refetch: () => Promise<void> }] {
   const [value, setValue] = createSignal<T>();
-  const [loading, setLoading] = createSignal(false);
+  // A resource is pending until its first fetch settles. Starting at false
+  // briefly rendered not-found states before the first effect had a chance to
+  // call run(), which was especially visible during route transitions.
+  const [loading, setLoading] = createSignal(true);
   const [error, setError] = createSignal<unknown>();
   const source = maybeFetcher ? sourceOrFetcher as () => S | Promise<S> : () => undefined;
   const run = async (input?: S) => {

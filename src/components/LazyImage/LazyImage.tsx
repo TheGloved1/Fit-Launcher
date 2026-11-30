@@ -77,6 +77,9 @@ export default function LazyImage(props: LazyImageProps) {
                 setCurrentSrc(source);
             }
         } catch (err) {
+            if (err instanceof DOMException && err.name === "AbortError") {
+                return;
+            }
             if (!abort.signal.aborted) {
                 setCurrentSrc(source);
             }
