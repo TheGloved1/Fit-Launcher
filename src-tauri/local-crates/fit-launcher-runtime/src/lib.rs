@@ -820,7 +820,12 @@ pub fn discover_runtimes_with_directory(
                         .and_then(|name| name.to_str())
                         .unwrap_or("Proton")
                         .to_string(),
-                    version: runtime_version(&proton),
+                    version: runtime_version(&proton).or_else(|| {
+                        candidate
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .map(str::to_string)
+                    }),
                     root_path: Some(candidate.display().to_string()),
                     executable_path: proton.display().to_string(),
                     source: root.display().to_string(),
@@ -1096,15 +1101,48 @@ fn validate_executable(path: &Path) -> (bool, Option<String>) {
 }
 
 pub fn validate_runtime_installation(installation: &RuntimeInstallation) -> RuntimeInstallation {
-    let (available, validation_message) =
-        validate_executable(Path::new(&installation.executable_path));
+    let (available, validation_message) = match installation.kind {
+        // Proton's `proton --version` entry point is not a standalone version
+        // command. It initializes Steam's compatibility environment and can
+        // exit with status 1 when called outside a game launch. Validate the
+        // runtime layout instead, like Heroic's runtime manager does.
+        RuntimeKind::Proton => validate_proton_installation(installation),
+        _ => validate_executable(Path::new(&installation.executable_path)),
+    };
     RuntimeInstallation {
-        version: runtime_version(Path::new(&installation.executable_path))
-            .or_else(|| installation.version.clone()),
+        version: installation.version.clone().or_else(|| {
+            (installation.kind != RuntimeKind::Proton)
+                .then(|| runtime_version(Path::new(&installation.executable_path)))
+                .flatten()
+        }),
         available,
         validation_message,
         ..installation.clone()
     }
+}
+
+fn validate_proton_installation(installation: &RuntimeInstallation) -> (bool, Option<String>) {
+    let executable = Path::new(&installation.executable_path);
+    if !executable.is_file() {
+        return (false, Some("Proton launcher is missing".to_string()));
+    }
+    if !executable.is_absolute() {
+        return (
+            false,
+            Some("Proton launcher path is not absolute".to_string()),
+        );
+    }
+    if !executable
+        .parent()
+        .is_some_and(|root| root.join("toolmanifest.vdf").is_file())
+        && installation.source != "PATH"
+    {
+        return (
+            false,
+            Some("Proton runtime metadata (toolmanifest.vdf) is missing".to_string()),
+        );
+    }
+    (true, Some("Proton runtime is ready".to_string()))
 }
 
 fn runtime_version(path: &Path) -> Option<String> {

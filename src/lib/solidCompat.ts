@@ -1,4 +1,4 @@
-import { createEffect, createSignal } from "solid-js";
+import { createRenderEffect, createSignal } from "solid-js";
 
 type Resource<T> = (() => T | undefined) & {
   loading: () => boolean;
@@ -30,7 +30,13 @@ export function createResource<T, S = T>(
     }
   };
 
-  createEffect(() => source(), (input) => { void run(input as S); });
+  // createEffect is deferred until a signal changes in Solid 2. Resources
+  // must fetch once during component creation, so use the render-phase effect
+  // for the initial request and for subsequent route changes.
+  createRenderEffect(
+    () => source(),
+    (input) => { void run(input as S); },
+  );
 
   const resource = (() => value()) as Resource<T>;
   resource.loading = loading;
