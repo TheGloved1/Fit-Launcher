@@ -5,10 +5,11 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::Cursor;
+use std::io::{BufRead, BufReader, Cursor};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::thread;
 
 use directories::BaseDirs;
 use flate2::read::GzDecoder;
@@ -16,7 +17,7 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use thiserror::Error;
-use tracing::debug;
+use tracing::{debug, warn};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq, Eq)]
@@ -300,6 +301,9 @@ impl RuntimeManager {
             })
             .collect::<Vec<_>>();
         for (pid, success, code) in exited {
+            if !success {
+                warn!(pid, exit_code = ?code, "runtime exited unsuccessfully");
+            }
             let _ = update_session(pid, success, code);
             processes.remove(&pid);
         }
@@ -336,6 +340,9 @@ impl RuntimeManager {
             return Ok(None);
         };
         let status = child.wait()?;
+        if !status.success() {
+            warn!(pid, exit_code = ?status.code(), "runtime exited unsuccessfully");
+        }
         let _ = update_session(pid, status.success(), status.code());
         Ok(Some(ProcessExit {
             pid,
@@ -522,15 +529,48 @@ pub fn prepare_launch(profile: &LaunchProfile) -> Result<PreparedLaunch, Runtime
                 .prefix_path
                 .as_deref()
                 .ok_or(RuntimeError::PrefixRequired(RuntimeKind::Proton))?;
-            let mut command = Command::new(runtime);
-            // Proton's launcher contract is proton run <game>, unlike
-            // wine/umu where the executable can be passed directly.
-            command.arg("run").arg(&executable).args(&profile.arguments);
+            let steam_install_path = steam_install_path_for_runtime(runtime);
+            let game_id = profile
+                .game_id
+                .as_deref()
+                .map(|id| format!("fitlauncher-{id}"))
+                .unwrap_or_else(|| "fitlauncher-default".to_string());
+            let install_path = profile
+                .working_directory
+                .as_deref()
+                .map(PathBuf::from)
+                .filter(|path| path.is_dir())
+                .or_else(|| executable.parent().map(Path::to_path_buf))
+                .unwrap_or_else(|| PathBuf::from("."));
+
+            // Heroic uses umu-run for Proton outside Steam. It supplies the
+            // selected Proton directory through PROTONPATH and lets umu set up
+            // the Steam Runtime/container correctly. Fall back to Proton's
+            // native launcher when umu is unavailable.
+            let (mut command, uses_umu) = if let Some(umu) = find_on_path("umu-run") {
+                let mut command = Command::new(umu);
+                command.arg(&executable).args(&profile.arguments);
+                (command, true)
+            } else {
+                let mut command = Command::new(runtime);
+                command.arg("run").arg(&executable).args(&profile.arguments);
+                (command, false)
+            };
+            command.env("PROTONPATH", runtime.parent().unwrap_or(runtime));
+            command.env("GAMEID", &game_id);
+            command.env("STEAM_COMPAT_INSTALL_PATH", &install_path);
+            command.env("STEAM_COMPAT_CLIENT_INSTALL_PATH", &steam_install_path);
             command.env("STEAM_COMPAT_DATA_PATH", prefix);
             command.env("WINEPREFIX", prefix);
+            command.env("STEAM_COMPAT_APP_ID", "0");
+            command.env("SteamAppId", "0");
+            command.env("SteamGameId", &game_id);
             display_command.extend([
-                runtime.display().to_string(),
-                "run".to_string(),
+                if uses_umu {
+                    "umu-run".to_string()
+                } else {
+                    runtime.display().to_string()
+                },
                 executable.display().to_string(),
             ]);
             command
@@ -629,9 +669,27 @@ pub fn launch(profile: &LaunchProfile) -> Result<Child, RuntimeError> {
     use std::os::unix::process::CommandExt;
     #[cfg(unix)]
     prepared.command.process_group(0);
-    prepared.command.stdout(Stdio::null()).stderr(Stdio::null());
+    prepared
+        .command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     debug!(command = ?prepared.display_command, "launching game runtime");
-    Ok(prepared.command.spawn()?)
+    let mut child = prepared.command.spawn()?;
+    if let Some(stdout) = child.stdout.take() {
+        thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                debug!(target: "fit_launcher_runtime::game", "{line}");
+            }
+        });
+    }
+    if let Some(stderr) = child.stderr.take() {
+        thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                warn!(target: "fit_launcher_runtime::game", "{line}");
+            }
+        });
+    }
+    Ok(child)
 }
 
 /// Launch a runtime while retaining bounded stdout/stderr pipes for installer
@@ -985,6 +1043,29 @@ fn proton_search_roots() -> Vec<PathBuf> {
     roots
 }
 
+fn steam_install_path_for_runtime(runtime: &Path) -> PathBuf {
+    // Steam Proton installations live below either steamapps/common or
+    // compatibilitytools.d. Walk upward so custom Steam library locations
+    // work without requiring a hard-coded home-directory layout.
+    for ancestor in runtime.ancestors() {
+        if ancestor.join("steamapps").is_dir() {
+            return ancestor.to_path_buf();
+        }
+    }
+
+    let home = BaseDirs::new()
+        .map(|dirs| dirs.home_dir().to_path_buf())
+        .unwrap_or_else(|| PathBuf::from("."));
+    [
+        home.join(".steam/steam"),
+        home.join(".local/share/Steam"),
+        home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
+    ]
+    .into_iter()
+    .find(|path| path.join("steamapps").is_dir())
+    .unwrap_or_else(|| home.join(".steam/steam"))
+}
+
 fn find_on_path(executable: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
@@ -1155,7 +1236,7 @@ mod tests {
     }
 
     #[test]
-    fn proton_launch_uses_the_run_subcommand() {
+    fn proton_launch_uses_umu_or_the_run_subcommand() {
         let root = std::env::temp_dir().join(format!(
             "fit-launcher-proton-command-{}",
             std::process::id()
@@ -1180,10 +1261,40 @@ mod tests {
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect::<Vec<_>>();
-        assert_eq!(args.first().map(String::as_str), Some("run"));
+        if find_on_path("umu-run").is_some() {
+            assert_eq!(
+                args.first().map(String::as_str),
+                Some(executable.to_string_lossy().as_ref())
+            );
+        } else {
+            assert_eq!(args.first().map(String::as_str), Some("run"));
+            assert_eq!(
+                args.get(1).map(String::as_str),
+                Some(executable.to_string_lossy().as_ref())
+            );
+        }
+        let env = prepared
+            .command
+            .get_envs()
+            .filter_map(|(key, value)| {
+                value.map(|value| {
+                    (
+                        key.to_string_lossy().into_owned(),
+                        value.to_string_lossy().into_owned(),
+                    )
+                })
+            })
+            .collect::<HashMap<_, _>>();
         assert_eq!(
-            args.get(1).map(String::as_str),
-            Some(executable.to_string_lossy().as_ref())
+            env.get("STEAM_COMPAT_DATA_PATH"),
+            Some(&root.join("prefix").display().to_string())
+        );
+        let expected_steam_path = steam_install_path_for_runtime(&runtime)
+            .display()
+            .to_string();
+        assert_eq!(
+            env.get("STEAM_COMPAT_CLIENT_INSTALL_PATH"),
+            Some(&expected_steam_path)
         );
         let _ = std::fs::remove_dir_all(root);
     }
