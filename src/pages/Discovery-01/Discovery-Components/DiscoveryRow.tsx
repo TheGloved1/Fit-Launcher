@@ -1,7 +1,7 @@
 import { createSignal, createMemo, For, Show } from 'solid-js';
 import { useNavigate } from '@solidjs/router';
 import type { Game } from '../../../bindings';
-import { commands } from '../../../bindings';
+import { gameRouteId } from '../../../helpers/gameRoute';
 import { Bookmark, BookmarkCheck, Download, Star } from 'lucide-solid';
 import { LibraryApi } from '../../../api/library/api';
 import { useToast } from '../../../components/Notifications/Notifications';
@@ -42,8 +42,8 @@ export default function DiscoveryRow(props: DiscoveryRowProps) {
         props.game.secondary_images?.[0] || props.game.img
     );
 
-    const handleGoToGame = async () => {
-        const uuid = await commands.hashUrl(props.game.href);
+    const handleGoToGame = () => {
+        const uuid = gameRouteId(props.game.href);
         navigate(`/game/${uuid}?href=${encodeURIComponent(props.game.href)}`, { state: { gameHref: props.game.href, gameTitle: props.game.title } });
     };
 

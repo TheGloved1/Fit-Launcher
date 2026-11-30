@@ -2,11 +2,12 @@ import { For, createSignal, Show, createEffect } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import { message } from "@tauri-apps/plugin-dialog";
 import { showError } from "../../../helpers/error";
-import { commands, Game } from "../../../bindings";
+import { Game } from "../../../bindings";
 import { CollectionListProps } from "../../../types/library/type";
 import { LibraryApi } from "../../../api/library/api";
 import { ChevronDown, Trash2, X, ChevronRight } from "lucide-solid";
 import createBasicChoicePopup from "../../../Pop-Ups/Basic-Choice-PopUp/Basic-Choice-PopUp";
+import { gameRouteId } from "../../../helpers/gameRoute";
 
 const api = new LibraryApi();
 
@@ -37,7 +38,7 @@ export default function CollectionList(props: CollectionListProps) {
     async function handleGameClick(gameTitle: string, filePath: string, gameHref: string) {
         if (!clicked() && props.collectionName === "games_to_download") {
             setClicked(true);
-            const uuid = await commands.hashUrl(gameHref);
+        const uuid = gameRouteId(gameHref);
             navigate(`/game/${uuid}?href=${encodeURIComponent(gameHref)}`, {
                 state: { gameHref, gameTitle, filePath }
             });

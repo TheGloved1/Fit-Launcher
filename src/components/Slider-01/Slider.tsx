@@ -3,8 +3,8 @@ import type { JSX } from '@solidjs/web';
 import { useNavigate } from '@solidjs/router';
 import { CircleArrowLeft, CircleArrowRight, MoveRight } from 'lucide-solid';
 import { SliderProps } from '../../types/components/types';
-import { commands } from '../../bindings';
 import LazyImage from '../LazyImage/LazyImage';
+import { gameRouteId } from '../../helpers/gameRoute';
 
 const Slider = (props: SliderProps): JSX.Element => {
     const navigate = useNavigate();
@@ -12,10 +12,10 @@ const Slider = (props: SliderProps): JSX.Element => {
     const [currentIndex, setCurrentIndex] = createSignal(0);
     const sliderId = `slider-${crypto.randomUUID()}`;
 
-    async function handleImageClick(gameTitle: string, filePath: string, gameHref: string) {
+    function handleImageClick(gameTitle: string, filePath: string, gameHref: string) {
         if (!clicked()) {
             setClicked(true);
-            const uuid = await commands.hashUrl(gameHref);
+            const uuid = gameRouteId(gameHref);
             navigate(`/game/${uuid}?href=${encodeURIComponent(gameHref)}`, {
                 state: { gameHref, gameTitle, filePath }
             });

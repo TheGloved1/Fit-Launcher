@@ -11,6 +11,7 @@ import createPathInputPopup from "../../../Pop-Ups/Basic-PathInput-PopUp/Basic-P
 import createAddToCollectionPopup from "../../../Pop-Ups/Basic-AddToCollection-PopUp/Basic-AddToCollection-PopUp";
 import { formatDate, formatDiskSize, formatPlayTime } from "../../../helpers/format";
 import { useNavigate } from "@solidjs/router";
+import { gameRouteId } from "../../../helpers/gameRoute";
 
 const api = new LibraryApi();
 
@@ -76,7 +77,7 @@ export default function GameDownloadedItem(props: {
   async function handleGameClick(gameTitle: string, gameHref: string) {
     if (!clicked()) {
       setClicked(true);
-      const uuid = await commands.hashUrl(gameHref);
+      const uuid = gameRouteId(gameHref);
       navigate(`/game/${uuid}?href=${encodeURIComponent(gameHref)}`, {
         state: { gameHref, gameTitle, filePath: "" }
       });

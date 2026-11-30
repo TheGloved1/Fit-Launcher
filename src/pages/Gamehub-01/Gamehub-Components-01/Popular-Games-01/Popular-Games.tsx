@@ -1,7 +1,7 @@
 import { createSignal, createEffect, Show, For, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useNavigate } from '@solidjs/router';
-import { commands } from '../../../../bindings';
+import { gameRouteId } from '../../../../helpers/gameRoute';
 import { ChevronLeft, ChevronRight, Star, HardDrive, Languages, Building2, ArrowRight } from 'lucide-solid';
 import LoadingPage from '../../../LoadingPage-01/LoadingPage';
 import { useGamehub } from '../../GamehubContext';
@@ -49,10 +49,10 @@ export default function PopularGames() {
       .replace(/[\–].*$/, '') || current()?.title || ''
   );
 
-  const handleGameClick = async () => {
+  const handleGameClick = () => {
     const game = current();
     if (!game) return;
-    const uuid = await commands.hashUrl(game.href);
+    const uuid = gameRouteId(game.href);
     navigate(`/game/${uuid}?href=${encodeURIComponent(game.href)}`, { state: { gameHref: game.href, gameTitle: game.title } });
   };
 
