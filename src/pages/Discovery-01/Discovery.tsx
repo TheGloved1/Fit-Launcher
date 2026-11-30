@@ -94,8 +94,8 @@ export default function DiscoveryPage() {
       <div class="sticky top-0 z-50 px-4 pt-8 bg-background/95 backdrop-blur-sm pb-4 border-b border-secondary-20/20 shadow-lg">
         <FilterBar
           availableGenres={availableGenres()}
-          repackSizeRange={repackSizeRange()}
-          originalSizeRange={originalSizeRange()}
+          repackSizeRange={repackSizeRange}
+          originalSizeRange={originalSizeRange}
           filters={filters()}
           onFilterChange={handleFilterChange}
           currentPage={currentPage()}

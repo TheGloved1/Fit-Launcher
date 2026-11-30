@@ -12,8 +12,8 @@ function GamehubContent() {
             <div class="px-4 pb-3">
                 <FilterBar
                     availableGenres={availableGenres()}
-                    repackSizeRange={repackSizeRange()}
-                    originalSizeRange={originalSizeRange()}
+                    repackSizeRange={repackSizeRange}
+                    originalSizeRange={originalSizeRange}
                     filters={filters()}
                     onFilterChange={setFilters}
                 />

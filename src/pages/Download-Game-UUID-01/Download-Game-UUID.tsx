@@ -1,4 +1,4 @@
-import { Switch, Match, Show, createEffect, createRenderEffect } from "solid-js";
+import { Switch, Match, Show, createEffect, createMemo, createRenderEffect } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createResource } from "../../lib/solidCompat";
 import { useLocation } from "@solidjs/router";
@@ -29,13 +29,18 @@ const COMMENTS_POPUP_SHOWN_KEY = "gamehub_comments_popup_seen" as const;
 
 const DownloadGameUUIDPage = () => {
     const location = useLocation<GamePageState>();
-    const gameHref = () => location.state?.gameHref ?? new URLSearchParams(location.search).get("href") ?? "";
+    const gameHref = createMemo(() =>
+        location.state?.gameHref ?? new URLSearchParams(location.search).get("href") ?? "",
+    );
 
-    logDebug("game-detail-page", "detail route mounted", {
-        pathname: location.pathname,
-        href: gameHref(),
-        hasRouteState: Boolean(location.state?.gameHref),
-    });
+    createEffect(
+        () => ({
+            pathname: location.pathname,
+            href: gameHref(),
+            hasRouteState: Boolean(location.state?.gameHref),
+        }),
+        (route) => logDebug("game-detail-page", "detail route mounted", route),
+    );
 
     const game = useGameResource(gameHref);
     const images = useGameImages(gameHref);

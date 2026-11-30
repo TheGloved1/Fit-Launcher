@@ -1,4 +1,5 @@
 import { createSignal, createMemo, Show, createEffect } from "solid-js";
+import type { Accessor } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { Filter, RotateCcw, ChevronLeft, ChevronRight, ChevronDown } from "lucide-solid";
 import MultiSelectDropdown from "../UI/MultiSelectDropdown/MultiSelectDropdown";
@@ -8,8 +9,8 @@ import { formatBytesToSize, hasActiveFilters } from "../../helpers/gameFilters";
 
 export interface FilterBarProps {
   availableGenres: string[];
-  repackSizeRange: SizeRange;
-  originalSizeRange: SizeRange;
+  repackSizeRange: Accessor<SizeRange>;
+  originalSizeRange: Accessor<SizeRange>;
   filters: FilterState;
   onFilterChange: (filters: FilterState) => void;
   currentPage?: number;
@@ -25,14 +26,14 @@ export default function FilterBar(props: FilterBarProps) {
   const [isExpanded, setIsExpanded] = createSignal(false);
 
   // Local slider state
-  const [repackMin, setRepackMin] = createSignal(props.repackSizeRange.min);
-  const [repackMax, setRepackMax] = createSignal(props.repackSizeRange.max);
-  const [originalMin, setOriginalMin] = createSignal(props.originalSizeRange.min);
-  const [originalMax, setOriginalMax] = createSignal(props.originalSizeRange.max);
+  const [repackMin, setRepackMin] = createSignal(0);
+  const [repackMax, setRepackMax] = createSignal(0);
+  const [originalMin, setOriginalMin] = createSignal(0);
+  const [originalMax, setOriginalMax] = createSignal(0);
 
   // Sync local state with filter reset
   createEffect(
-    () => ({ selected: props.filters.repackSizeRange, range: props.repackSizeRange }),
+    () => ({ selected: props.filters.repackSizeRange, range: props.repackSizeRange() }),
     ({ selected: repack, range }) => {
       if (!repack) {
         setRepackMin(range.min);
@@ -42,7 +43,7 @@ export default function FilterBar(props: FilterBarProps) {
   );
 
   createEffect(
-    () => ({ selected: props.filters.originalSizeRange, range: props.originalSizeRange }),
+    () => ({ selected: props.filters.originalSizeRange, range: props.originalSizeRange() }),
     ({ selected: original, range }) => {
       if (!original) {
         setOriginalMin(range.min);
@@ -67,12 +68,14 @@ export default function FilterBar(props: FilterBarProps) {
   const updateFilters = (patch: Partial<FilterState>) => props.onFilterChange({ ...props.filters, ...patch });
 
   const handleRepackChange = (min: number, max: number) => {
-    const isFullRange = min <= props.repackSizeRange.min && max >= props.repackSizeRange.max;
+    const range = props.repackSizeRange();
+    const isFullRange = min <= range.min && max >= range.max;
     updateFilters({ repackSizeRange: isFullRange ? null : { min, max } });
   };
 
   const handleOriginalChange = (min: number, max: number) => {
-    const isFullRange = min <= props.originalSizeRange.min && max >= props.originalSizeRange.max;
+    const range = props.originalSizeRange();
+    const isFullRange = min <= range.min && max >= range.max;
     updateFilters({ originalSizeRange: isFullRange ? null : { min, max } });
   };
 
@@ -83,10 +86,12 @@ export default function FilterBar(props: FilterBarProps) {
     handleOriginalChange(originalMin(), originalMax());
 
   const clearFilters = () => {
-    setRepackMin(props.repackSizeRange.min);
-    setRepackMax(props.repackSizeRange.max);
-    setOriginalMin(props.originalSizeRange.min);
-    setOriginalMax(props.originalSizeRange.max);
+    const repackRange = props.repackSizeRange();
+    const originalRange = props.originalSizeRange();
+    setRepackMin(repackRange.min);
+    setRepackMax(repackRange.max);
+    setOriginalMin(originalRange.min);
+    setOriginalMax(originalRange.max);
     props.onFilterChange(DEFAULT_FILTER_STATE);
   };
 
@@ -146,8 +151,8 @@ export default function FilterBar(props: FilterBarProps) {
             {/* Repack Size */}
             <FilterSection label="Repack Size">
               <DualRangeSlider
-                min={props.repackSizeRange.min}
-                max={props.repackSizeRange.max}
+                min={props.repackSizeRange().min}
+                max={props.repackSizeRange().max}
                 minValue={repackMin()}
                 maxValue={repackMax()}
                 step={SLIDER_STEP}
@@ -161,8 +166,8 @@ export default function FilterBar(props: FilterBarProps) {
             {/* Original Size */}
             <FilterSection label="Original Size">
               <DualRangeSlider
-                min={props.originalSizeRange.min}
-                max={props.originalSizeRange.max}
+                min={props.originalSizeRange().min}
+                max={props.originalSizeRange().max}
                 minValue={originalMin()}
                 maxValue={originalMax()}
                 step={SLIDER_STEP}
