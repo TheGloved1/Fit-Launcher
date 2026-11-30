@@ -1,10 +1,8 @@
 import {
   Accessor,
   createEffect,
-  createTrackedEffect,
   createMemo,
   createSignal,
-  onCleanup,
 } from "solid-js";
 import { createResource } from "../../../lib/solidCompat";
 import { LibraryApi } from "../../../api/library/api";
@@ -109,46 +107,56 @@ export const useGameResource = (href: () => string) => {
 
 export const useGameImages = (href: () => string) => {
   const [images, setImages] = createSignal<string[]>([]);
-  let unlisten: (() => void) | null = null;
 
-  createTrackedEffect(() => {
-    void (async () => {
-    const h = href();
-    logDebug("game-detail-images", "image resource changed", { href: h });
-    if (!h) return;
+  createEffect(
+    () => href(),
+    (h) => {
+      let cancelled = false;
+      let unlisten: (() => void) | undefined;
 
-    setImages([]);
-    unlisten?.();
+      logDebug("game-detail-images", "image resource changed", { href: h });
+      setImages([]);
 
-    const imageFetchStartedAt = performance.now();
-    const cached = await cache.getGameImages(h);
-    if (cached.status === "ok") {
-      logDebug("game-detail-images", "image cache returned images", {
-        count: cached.data.length,
-        elapsedMs: Math.round(performance.now() - imageFetchStartedAt),
-        href: h,
-      });
-      setImages(cached.data);
-    } else {
-      logWarning("game-detail-images", "image cache request failed", { error: cached.error, href: h });
-    }
+      if (h) {
+        void (async () => {
+          const imageFetchStartedAt = performance.now();
+          const cached = await cache.getGameImages(h);
+          if (cancelled) return;
 
-    unlisten = await listen<{ game_link: string; image_url: string }>(
-      "game_images::image_ready",
-      (e) => {
-        if (e.payload.game_link === h) {
-          setImages((prev) =>
-            prev.includes(e.payload.image_url)
-              ? prev
-              : [...prev, e.payload.image_url]
+          if (cached.status === "ok") {
+            logDebug("game-detail-images", "image cache returned images", {
+              count: cached.data.length,
+              elapsedMs: Math.round(performance.now() - imageFetchStartedAt),
+              href: h,
+            });
+            setImages(cached.data);
+          } else {
+            logWarning("game-detail-images", "image cache request failed", { error: cached.error, href: h });
+          }
+
+          unlisten = await listen<{ game_link: string; image_url: string }>(
+            "game_images::image_ready",
+            (e) => {
+              if (!cancelled && e.payload.game_link === h) {
+                setImages((prev) =>
+                  prev.includes(e.payload.image_url)
+                    ? prev
+                    : [...prev, e.payload.image_url]
+                );
+              }
+            }
           );
-        }
-      }
-    );
-    })();
-  });
 
-  onCleanup(() => unlisten?.());
+          if (cancelled) unlisten();
+        })();
+      }
+
+      return () => {
+        cancelled = true;
+        unlisten?.();
+      };
+    },
+  );
 
   return images;
 };
@@ -221,22 +229,27 @@ export const useFavorites = (
   const { notify } = useToast();
 
   // keeps state in sync with current game
-  createTrackedEffect(() => {
-    void (async () => {
-    const g = game();
-    if (!g?.title) {
-      setIsSaved(false);
-      return;
-    }
+  createEffect(
+    () => game(),
+    (g) => {
+      let cancelled = false;
+      if (!g?.title) {
+        setIsSaved(false);
+        return;
+      }
 
-    try {
-      const list = await library.getGamesToDownload();
-      setIsSaved(list.some((item) => item.title === g.title));
-    } catch {
-      setIsSaved(false);
-    }
-    })();
-  });
+      void (async () => {
+        try {
+          const list = await library.getGamesToDownload();
+          if (!cancelled) setIsSaved(list.some((item) => item.title === g.title));
+        } catch {
+          if (!cancelled) setIsSaved(false);
+        }
+      })();
+
+      return () => { cancelled = true; };
+    },
+  );
 
   const toggle = async () => {
     const g = game();
