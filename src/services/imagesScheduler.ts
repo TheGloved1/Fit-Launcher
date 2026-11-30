@@ -5,7 +5,7 @@ const cachedDownloadImage = commands.cachedDownloadImage;
 // Keep image work below the webview's interactive budget. Visible images are
 // loaded directly by LazyImage; this queue is only for prefetching nearby and
 // off-screen images.
-const MAX_CONCURRENT = 4;
+const MAX_CONCURRENT = 2;
 
 /**
  * Lower = sooner

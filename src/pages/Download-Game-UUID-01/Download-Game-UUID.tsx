@@ -2,6 +2,7 @@ import { Switch, Match, Show, createEffect, createMemo, createRenderEffect } fro
 import type { JSX } from "@solidjs/web";
 import { createResource } from "../../lib/solidCompat";
 import { useLocation } from "@solidjs/router";
+import LoadingPage from "../LoadingPage-01/LoadingPage";
 import { useDebridCache, useFavorites, useGameDatabase, useGameDetails, useGameImages, useGameResource } from "./hooks/games";
 import { ErrorNotFound } from "./sections/ErrorNotFound";
 import { TopbarSection } from "./sections/TopbarSection";
@@ -20,13 +21,6 @@ import { logDebug } from "../../helpers/debug";
 const GridCard = (props: { children: JSX.Element; class?: string }) => (
     <div class={`flex flex-col ${props.class ?? ""}`}>
         {props.children}
-    </div>
-);
-
-const DetailSkeleton = () => (
-    <div class="flex flex-col gap-6 animate-pulse">
-        <div class="h-80 rounded-xl bg-secondary-20/40" />
-        <div class="h-56 rounded-xl bg-secondary-20/30" />
     </div>
 );
 
@@ -152,7 +146,9 @@ const DownloadGameUUIDPage = () => {
                             </div>
                         </Match>
                         <Match when={game.loading()}>
-                            <DetailSkeleton />
+                            <div class="flex min-h-96 items-center justify-center">
+                                <LoadingPage />
+                            </div>
                         </Match>
                         <Match when={!game.loading()}>
                             <ErrorNotFound />

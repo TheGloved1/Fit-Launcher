@@ -1,6 +1,6 @@
-import { lazy, Loading, onCleanup } from 'solid-js';
+import { lazy, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
-import { createRouter, memoryHistory, useLocation } from '@solidjs/router';
+import { createRouter, memoryHistory } from '@solidjs/router';
 import Topbar from './components/Topbar-01/Topbar';
 import '@fontsource-variable/mulish';
 import '@fontsource-variable/lexend';
@@ -173,7 +173,6 @@ function App(props: { children: number | boolean | Node | JSX.ArrayElement | (st
   return (
     <Router>
       {(props) => {
-        const location = useLocation();
         return (
           <ToastProvider limit={3}>
             <div class="flex flex-col w-full h-screen bg-background text-text font-titles">
@@ -183,9 +182,7 @@ function App(props: { children: number | boolean | Node | JSX.ArrayElement | (st
 
               <Topbar />
               <div class="flex-1 overflow-y-auto no-scrollbar" id="scrollElement">
-                <Loading on={location.pathname} fallback={<div class="flex h-full items-center justify-center text-muted">Loading…</div>}>
-                  {props.children}
-                </Loading>
+                {props.children}
               </div>
 
             </div>

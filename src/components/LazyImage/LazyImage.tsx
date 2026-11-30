@@ -62,6 +62,10 @@ export default function LazyImage(props: LazyImageProps) {
         }
         try {
             const priority = priorityFromEntry(visibleEntry);
+            // Do not prefetch images from the entire game list while the user
+            // is navigating. They will be requested when they approach the
+            // viewport, keeping route transitions responsive.
+            if (priority > 500) return;
             const mergedSignal = mergeAbortSignals(abort.signal, pageAbortController.signal);
 
             const result = await queueImage(
