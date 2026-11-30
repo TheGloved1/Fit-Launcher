@@ -1,6 +1,6 @@
 import {
     createSignal,
-    createTrackedEffect,
+    createEffect,
     Show,
     onCleanup,
     onSettled
@@ -38,45 +38,54 @@ export default function LazyImage(props: LazyImageProps) {
         });
     });
 
-    createTrackedEffect(() => {
+    createEffect(
+      () => ({
+        entry: entry(),
+        loaded: loaded(),
+        source: props.src,
+        currentUrl: currentUrl(),
+      }),
+      ({ entry: visibleEntry, loaded: isLoaded, source, currentUrl: loadedUrl }) => {
         void (async () => {
-        const e = entry();
-        if (!e) return;
-        if (loaded() && props.src == currentUrl()) return;
+        if (!visibleEntry) return;
+        if (isLoaded && source === loadedUrl) return;
 
-        setCurrentUrl(props.src);
+        setCurrentUrl(source);
 
         abort.abort();
         abort = new AbortController();
-        if (e.isIntersecting) {
+        if (visibleEntry.isIntersecting) {
             // Try to use cached version immediately if visible or else it will cause some stutters
-            const result = await commands.cachedDownloadImage(props.src);
-            setCurrentSrc(result.status === "ok" ? result.data : props.src);
+            const result = await commands.cachedDownloadImage(source);
+            setCurrentSrc(result.status === "ok" ? result.data : source);
             setLoaded(true);
             return;
         }
         try {
-            const priority = priorityFromEntry(e);
+            const priority = priorityFromEntry(visibleEntry);
+            const mergedSignal = mergeAbortSignals(abort.signal, pageAbortController.signal);
 
             const result = await queueImage(
-                props.src,
+                source,
                 priority,
-                mergeAbortSignals(abort.signal, pageAbortController.signal)
+                mergedSignal.signal,
             );
+            mergedSignal.cleanup();
 
             if (result.status === "ok") {
                 setCurrentSrc(result.data);
             } else {
-                setCurrentSrc(props.src);
+                setCurrentSrc(source);
             }
         } catch (err) {
             if (!abort.signal.aborted) {
-                setCurrentSrc(props.src);
+                setCurrentSrc(source);
             }
             console.error("Error setting src: ", err)
         }
         })();
-    });
+      },
+    );
 
     onCleanup(() => {
         abort.abort();
@@ -118,6 +127,8 @@ function mergeAbortSignals(...signals: AbortSignal[]) {
         return () => sig.removeEventListener("abort", fn);
     });
     if (signals.some(s => s.aborted)) ctrl.abort();
-    onCleanup(() => listeners.forEach(remove => remove()));
-    return ctrl.signal;
+    return {
+        signal: ctrl.signal,
+        cleanup: () => listeners.forEach(remove => remove()),
+    };
 }

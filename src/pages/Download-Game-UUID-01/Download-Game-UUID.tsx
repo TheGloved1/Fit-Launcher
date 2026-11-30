@@ -61,7 +61,7 @@ const DownloadGameUUIDPage = () => {
       ({ loading, allowed }) => {
         const hasSeenPopup = localStorage.getItem(COMMENTS_POPUP_SHOWN_KEY);
         if (!loading && !allowed && !hasSeenPopup) {
-            createChoiceCheckboxPopup({
+            queueMicrotask(() => createChoiceCheckboxPopup({
                 infoTitle: "Enable Comments",
                 infoMessage: "This involves fetching data from third party services.",
                 confirmLabel: "Allow",
@@ -79,7 +79,7 @@ const DownloadGameUUIDPage = () => {
                     localStorage.setItem(COMMENTS_POPUP_SHOWN_KEY, "true");
                 },
                 checkboxLabel: "Do not show again"
-            })
+            }));
 
         }
       },
