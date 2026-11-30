@@ -32,21 +32,21 @@ export default function FilterBar(props: FilterBarProps) {
 
   // Sync local state with filter reset
   createEffect(
-    () => props.filters.repackSizeRange,
-    (repack) => {
+    () => ({ selected: props.filters.repackSizeRange, range: props.repackSizeRange }),
+    ({ selected: repack, range }) => {
       if (!repack) {
-        setRepackMin(props.repackSizeRange.min);
-        setRepackMax(props.repackSizeRange.max);
+        setRepackMin(range.min);
+        setRepackMax(range.max);
       }
     },
   );
 
   createEffect(
-    () => props.filters.originalSizeRange,
-    (original) => {
+    () => ({ selected: props.filters.originalSizeRange, range: props.originalSizeRange }),
+    ({ selected: original, range }) => {
       if (!original) {
-        setOriginalMin(props.originalSizeRange.min);
-        setOriginalMax(props.originalSizeRange.max);
+        setOriginalMin(range.min);
+        setOriginalMax(range.max);
       }
     },
   );
