@@ -100,11 +100,11 @@ const DownloadGameUUIDPage = () => {
 
     return (
         <Switch>
-            <Match when={game.loading}>
+            <Match when={game.loading()}>
                 <LoadingPage />
             </Match>
 
-            <Match when={!game.loading && !game()}>
+            <Match when={!game.loading() && !game()}>
                 <ErrorNotFound />
             </Match>
 
