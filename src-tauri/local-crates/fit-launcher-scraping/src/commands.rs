@@ -62,11 +62,17 @@ pub fn get_singular_game_local(app: AppHandle, url: &str) -> Result<Game, Scrapi
     let url_hash = db::hash_url(url);
 
     match db::get_game_by_hash(&conn, url_hash)? {
-        Some(game) => Ok(game),
-        None => Err(ScrapingError::IOError(format!(
-            "Game not found in cache: {}",
-            url
-        ))),
+        Some(game) => {
+            info!(target: "fit_launcher::game_detail", url_hash, url, "local game cache hit");
+            Ok(game)
+        }
+        None => {
+            info!(target: "fit_launcher::game_detail", url_hash, url, "local game cache miss");
+            Err(ScrapingError::IOError(format!(
+                "Game not found in cache: {}",
+                url
+            )))
+        }
     }
 }
 
@@ -95,6 +101,8 @@ pub async fn get_singular_game_info(
     let url = game_link.clone();
     let url_hash = db::hash_url(&url);
 
+    info!(target: "fit_launcher::game_detail", url_hash, url, "game detail request started");
+
     let conn = db::open_connection(&app)?;
 
     // Clean up expired cache entries (24 hours)
@@ -107,9 +115,11 @@ pub async fn get_singular_game_info(
 
     // Check if we have a valid cached version
     if db::is_game_cache_valid(&conn, url_hash, CACHE_EXPIRY_SECS)? {
-        info!("Using cached game info for {}", url_hash);
+        info!(target: "fit_launcher::game_detail", url_hash, "game detail cache is fresh");
         return Ok(());
     }
+
+    info!(target: "fit_launcher::game_detail", url_hash, "fetching game detail page");
 
     // Fetch fresh data
     let response = CUSTOM_DNS_CLIENT
@@ -137,6 +147,8 @@ pub async fn get_singular_game_info(
     .await
     .unwrap()?;
 
+    info!(target: "fit_launcher::game_detail", url_hash, title = %game.title, "game detail page parsed");
+
     // Try enhance image quality
     game.secondary_images = stream::iter(game.secondary_images.clone())
         .map(|s| async move { try_high_res_img(&s).await })
@@ -148,6 +160,7 @@ pub async fn get_singular_game_info(
     db::upsert_game(&conn, url_hash, &game)?;
 
     info!(
+        target: "fit_launcher::game_detail",
         "Game data cached for {} in {:#?}",
         url_hash,
         start_time.elapsed()

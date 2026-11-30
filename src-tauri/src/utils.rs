@@ -26,6 +26,20 @@ use fit_launcher_scraping::db;
 // Define a shared boolean flag
 static STOP_FLAG: AtomicBool = AtomicBool::new(false);
 
+/// Forward important frontend diagnostics into the same per-session log as
+/// backend tracing. Browser console output is not available in AppImages, so
+/// page-load failures must be observable from the app log itself.
+#[tauri::command]
+#[specta]
+pub fn log_frontend_event(level: String, message: String) -> Result<(), String> {
+    match level.as_str() {
+        "error" => tracing::error!(target: "fit_launcher::frontend", "{message}"),
+        "warn" => tracing::warn!(target: "fit_launcher::frontend", "{message}"),
+        _ => tracing::info!(target: "fit_launcher::frontend", "{message}"),
+    }
+    Ok(())
+}
+
 #[derive(Clone, serde::Serialize, Type)]
 pub struct Payload {
     pub message: String,

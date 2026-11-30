@@ -49,7 +49,12 @@ pub fn insert_sitemap_stub(
         r#"
         INSERT INTO games (url_hash, href, slug, title, is_scraped, source_sitemap, created_at, updated_at)
         VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?6)
-        ON CONFLICT(url_hash) DO NOTHING
+        ON CONFLICT(href) DO UPDATE SET
+            url_hash = excluded.url_hash,
+            slug = excluded.slug,
+            title = excluded.title,
+            source_sitemap = excluded.source_sitemap,
+            updated_at = excluded.updated_at
         "#,
         params![url_hash, href, slug, title, source_sitemap, now],
     )?;
@@ -67,8 +72,14 @@ pub fn batch_insert_sitemap_stubs(
 
     {
         let mut stmt = tx.prepare(
-            "INSERT OR IGNORE INTO games (url_hash, href, slug, title, is_scraped, source_sitemap, created_at, updated_at) 
-             VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?6)",
+            "INSERT INTO games (url_hash, href, slug, title, is_scraped, source_sitemap, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?6)
+             ON CONFLICT(href) DO UPDATE SET
+                url_hash = excluded.url_hash,
+                slug = excluded.slug,
+                title = excluded.title,
+                source_sitemap = excluded.source_sitemap,
+                updated_at = excluded.updated_at",
         )?;
 
         for (url_hash, href, slug, title) in entries {
@@ -92,7 +103,8 @@ pub fn upsert_game(conn: &Connection, url_hash: i64, game: &Game) -> Result<(), 
         INSERT INTO games (url_hash, href, slug, title, img, details, features, description, gameplay_features, included_dlcs,
                           pastebin_link, magnetlink, tag, secondary_images, is_scraped, created_at, updated_at)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 1, ?15, ?15)
-        ON CONFLICT(url_hash) DO UPDATE SET
+        ON CONFLICT(href) DO UPDATE SET
+            url_hash = excluded.url_hash,
             title = excluded.title,
             img = excluded.img,
             details = excluded.details,
@@ -303,7 +315,8 @@ pub fn set_category_games(
             INSERT INTO games (url_hash, href, slug, title, img, details, features, description, gameplay_features, included_dlcs,
                               pastebin_link, magnetlink, tag, secondary_images, is_scraped, created_at, updated_at)
             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 1, ?15, ?15)
-            ON CONFLICT(url_hash) DO UPDATE SET
+            ON CONFLICT(href) DO UPDATE SET
+                url_hash = excluded.url_hash,
                 title = excluded.title,
                 img = excluded.img,
                 details = excluded.details,

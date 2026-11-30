@@ -1,4 +1,4 @@
-import { Switch, Match, Show, createEffect } from "solid-js";
+import { Switch, Match, Show, createEffect, createRenderEffect } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createResource } from "../../lib/solidCompat";
 import { useLocation } from "@solidjs/router";
@@ -16,6 +16,7 @@ import { CommentsSection } from "./sections/CommentsSection";
 import { GlobalSettingsApi } from "../../api/settings/api";
 import { showError } from "../../helpers/error";
 import createChoiceCheckboxPopup from "../../Pop-Ups/Choice-Checkbox-PopUp/Choice-Checkbox-PopUp";
+import { logDebug } from "../../helpers/debug";
 
 const GridCard = (props: { children: JSX.Element; class?: string }) => (
     <div class={`flex flex-col ${props.class ?? ""}`}>
@@ -38,6 +39,11 @@ const DownloadGameUUIDPage = () => {
     const downloadedGame = useGameDatabase(game);
 
     const currentGame = () => downloadedGame() ?? game();
+
+    createRenderEffect(
+        () => ({ href: gameHref(), loading: game.loading(), hasGame: Boolean(game()), error: game.error() }),
+        (state) => logDebug("game-detail-page", "render state changed", state),
+    );
 
     const [allowComments, { refetch: getAllowCommentsSetting }] = createResource(async () => {
         if (!localStorage.getItem(COMMENTS_POPUP_SHOWN_KEY)) return false;

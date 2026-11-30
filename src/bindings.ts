@@ -627,6 +627,14 @@ async listTorrentFiles(magnet: string) : Promise<Result<FileInfo[], TorrentApiEr
     else return { error: e  as any, status: "error" };
 }
 },
+async logFrontendEvent(level: string, message: string) : Promise<Result<null, string>> {
+    try {
+    return { data: await TAURI_INVOKE("log_frontend_event", { level, message }), status: "ok" };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { error: e  as any, status: "error" };
+}
+},
 async magnetToFile(magnet: string) : Promise<Result<number[], TorrentApiError>> {
     try {
     return { data: await TAURI_INVOKE("magnet_to_file", { magnet }), status: "ok" };

@@ -19,6 +19,7 @@ import {
   parseGameSize,
 } from "../../../helpers/gameFilters";
 import { GameDetails } from "../../../types/game";
+import { logDebug, logError, logWarning } from "../../../helpers/debug";
 
 const library = new LibraryApi();
 const cache = new GamesCacheApi();
@@ -45,26 +46,34 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T
 
 export const useGameResource = (href: () => string) => {
   const fetcher = async (gameHref: string) => {
-    if (!gameHref) return null;
+    logDebug("game-detail", "resource fetch started", { href: gameHref });
+    if (!gameHref) {
+      logWarning("game-detail", "resource fetch skipped because href is empty");
+      return null;
+    }
 
     // Read the database first so a slow or unavailable source site cannot hold
     // the entire detail page behind an uncapped network request.
     const cached = await commands.getSingularGameLocal(gameHref);
     if (cached.status === "ok") {
+      logDebug("game-detail", "local cache returned game", { href: gameHref, title: cached.data.title });
       void withTimeout(cache.getSingularGameInfo(gameHref), GAME_REQUEST_TIMEOUT_MS).catch((error) => {
-        console.warn("Background game refresh failed:", error);
+        logWarning("game-detail", "background refresh failed", { error: String(error), href: gameHref });
       });
       return library.gameToDownloadedGame(cached.data);
     }
 
+    logDebug("game-detail", "local cache miss; requesting scraper refresh", { error: cached.error, href: gameHref });
+
     try {
       await withTimeout(cache.getSingularGameInfo(gameHref), GAME_REQUEST_TIMEOUT_MS);
     } catch (error) {
-      console.error("Failed to load game details:", error);
+      logError("game-detail", "scraper refresh failed", { error: String(error), href: gameHref });
       return null;
     }
 
     const refreshed = await commands.getSingularGameLocal(gameHref);
+    logDebug("game-detail", "local cache read after refresh", { href: gameHref, status: refreshed.status });
     return refreshed.status === "ok" ? library.gameToDownloadedGame(refreshed.data) : null;
   };
 
@@ -78,13 +87,19 @@ export const useGameImages = (href: () => string) => {
 
   createEffect(async () => {
     const h = href();
+    logDebug("game-detail-images", "image resource changed", { href: h });
     if (!h) return;
 
     setImages([]);
     unlisten?.();
 
     const cached = await cache.getGameImages(h);
-    if (cached.status === "ok") setImages(cached.data);
+    if (cached.status === "ok") {
+      logDebug("game-detail-images", "image cache returned images", { count: cached.data.length, href: h });
+      setImages(cached.data);
+    } else {
+      logWarning("game-detail-images", "image cache request failed", { error: cached.error, href: h });
+    }
 
     unlisten = await listen<{ game_link: string; image_url: string }>(
       "game_images::image_ready",
