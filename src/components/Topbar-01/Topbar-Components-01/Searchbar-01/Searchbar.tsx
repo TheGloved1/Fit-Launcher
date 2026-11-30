@@ -1,4 +1,5 @@
-import { createSignal, createEffect, Show, onSettled, For, onCleanup } from "solid-js";
+import { createSignal, createEffect, Show, For, onCleanup } from "solid-js";
+import { onSettledAsync } from "../../../../lib/solidCompat";
 import { useNavigate } from "@solidjs/router";
 import { Search, X, Sparkles, Loader2 } from "lucide-solid";
 import { commands } from "../../../../bindings";
@@ -33,7 +34,7 @@ export default function Searchbar(props: SearchbarProps) {
   let readyUnlisten: (() => void) | undefined;
   let errorUnlisten: (() => void) | undefined;
 
-  onSettled(async () => {
+  onSettledAsync(async () => {
     // Check if URL has a search parameter
     const urlParameter = getUrlParameter("url");
     if (urlParameter !== "") {
@@ -74,9 +75,10 @@ export default function Searchbar(props: SearchbarProps) {
     }
   }
 
-  createEffect(() => {
-    setShowDragonBallSVG(searchTerm().toLowerCase().includes("dragon ball"));
-  }, () => {});
+  createEffect(
+    () => searchTerm().toLowerCase().includes("dragon ball"),
+    (show) => { setShowDragonBallSVG(show); },
+  );
 
   async function filterResults(query: string) {
     if (!query.trim()) {
@@ -146,10 +148,10 @@ export default function Searchbar(props: SearchbarProps) {
     }
   }
 
-  createEffect(() => {
-    searchTerm();
-    setHighlightedIndex(-1);
-  }, () => {});
+  createEffect(
+    () => searchTerm(),
+    () => { setHighlightedIndex(-1); },
+  );
 
 
   return (
@@ -264,11 +266,14 @@ export default function Searchbar(props: SearchbarProps) {
               {(result, index) => {
                 let itemRef: HTMLButtonElement | undefined;
 
-                createEffect(() => {
-                  if (index() === highlightedIndex() && itemRef) {
+                createEffect(
+                  () => ({ index: index(), highlighted: highlightedIndex() }),
+                  ({ index, highlighted }) => {
+                  if (index === highlighted && itemRef) {
                     itemRef.scrollIntoView({ block: "nearest" });
                   }
-                }, () => {});
+                  },
+                );
 
                 return (
                   <li>

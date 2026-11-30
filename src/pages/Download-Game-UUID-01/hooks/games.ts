@@ -1,6 +1,7 @@
 import {
   Accessor,
   createEffect,
+  createTrackedEffect,
   createMemo,
   createSignal,
   onCleanup,
@@ -85,7 +86,8 @@ export const useGameImages = (href: () => string) => {
   const [images, setImages] = createSignal<string[]>([]);
   let unlisten: (() => void) | null = null;
 
-  createEffect(async () => {
+  createTrackedEffect(() => {
+    void (async () => {
     const h = href();
     logDebug("game-detail-images", "image resource changed", { href: h });
     if (!h) return;
@@ -113,7 +115,8 @@ export const useGameImages = (href: () => string) => {
         }
       }
     );
-  }, () => {});
+    })();
+  });
 
   onCleanup(() => unlisten?.());
 
@@ -125,8 +128,9 @@ export const useDebridCache = (
 ): Accessor<boolean> => {
   const [hasDebridCached, setHasDebridCached] = createSignal(false);
 
-  createEffect(() => {
-    const magnet = game()?.magnetlink;
+  createEffect(
+    () => game()?.magnetlink,
+    (magnet) => {
 
     if (!magnet) {
       setHasDebridCached(false);
@@ -135,7 +139,7 @@ export const useDebridCache = (
 
     let cancelled = false;
 
-    (async () => {
+    void (async () => {
       try {
         const hash = Debrid.extractHashFromMagnet(magnet);
         if (!hash || cancelled) return;
@@ -167,10 +171,10 @@ export const useDebridCache = (
       }
     })();
 
-    onCleanup(() => {
+    return () => {
       cancelled = true;
-    });
-  }, () => {});
+    };
+  });
 
   return hasDebridCached;
 };
@@ -187,7 +191,8 @@ export const useFavorites = (
   const { notify } = useToast();
 
   // keeps state in sync with current game
-  createEffect(async () => {
+  createTrackedEffect(() => {
+    void (async () => {
     const g = game();
     if (!g?.title) {
       setIsSaved(false);
@@ -200,7 +205,8 @@ export const useFavorites = (
     } catch {
       setIsSaved(false);
     }
-  }, () => {});
+    })();
+  });
 
   const toggle = async () => {
     const g = game();

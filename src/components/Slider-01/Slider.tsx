@@ -26,15 +26,17 @@ const Slider = (props: SliderProps): JSX.Element => {
     const goPrevious = () => setCurrentIndex(prev => Math.max(prev - 3, 0));
     const goNext = () => setCurrentIndex(prev => Math.min(prev + 3, props.images.length - 1));
 
-    createEffect(() => {
+    createEffect(
+      () => ({ imageCount: props.images.length, index: currentIndex() }),
+      ({ imageCount, index }) => {
         const container = document.querySelector<HTMLDivElement>(`#${sliderId} .slider-container`);
         const gradient = document.querySelector<HTMLDivElement>(`#${sliderId} .image-slider-gradient`);
         const skipperRight = document.querySelector<HTMLDivElement>(`#${sliderId} .skipper.right`);
 
         const itemWidth = 192; // each card
         const spacing = 16;     // the gap-4 (1rem = 16px)
-        const totalWidth = props.images.length * (itemWidth + spacing) - spacing;
-        const offset = -currentIndex() * (itemWidth + spacing);
+        const totalWidth = imageCount * (itemWidth + spacing) - spacing;
+        const offset = -index * (itemWidth + spacing);
         const containerWidth = container?.offsetWidth || 0;
 
         // Translate slider
@@ -44,7 +46,7 @@ const Slider = (props: SliderProps): JSX.Element => {
 
         // Mask gradient
         if (gradient) {
-            gradient.style.webkitMaskImage = currentIndex() > 0
+            gradient.style.webkitMaskImage = index > 0
                 ? `linear-gradient(to right, var(--background-color) 0%, transparent 30%, transparent 70%, var(--background-color) 100%)`
                 : `linear-gradient(to right, transparent 70%, var(--background-color) 100%)`;
             gradient.style.maskImage = gradient.style.webkitMaskImage;
@@ -62,7 +64,8 @@ const Slider = (props: SliderProps): JSX.Element => {
         } else if (skipperRight?.style.display === 'none') {
             skipperRight.style.display = 'flex';
         }
-    }, () => {});
+      },
+    );
 
 
     return (

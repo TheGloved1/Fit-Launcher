@@ -1,4 +1,4 @@
-import { onSettled, lazy, onCleanup } from 'solid-js';
+import { lazy, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createRouter, memoryHistory } from '@solidjs/router';
 import Topbar from './components/Topbar-01/Topbar';
@@ -15,6 +15,7 @@ import { ToastProvider } from './components/Notifications/Notifications';
 import { installerService } from './api/installer/api';
 import createChangelogPopup from './Pop-Ups/Changelog-PopUp/Changelog-PopUp';
 import { fetchAllGithubReleases } from './api/changelog/api';
+import { onSettledAsync } from './lib/solidCompat';
 import { getVersion } from '@tauri-apps/api/app';
 import { lt } from 'semver';
 import { convertFileSrc } from '@tauri-apps/api/core';
@@ -37,7 +38,7 @@ function App(props: { children: number | boolean | Node | JSX.ArrayElement | (st
     push: (path: string) => appHistory.set({ value: path }),
   };
 
-  onSettled(async () => {
+  onSettledAsync(async () => {
     initRouteObserver(history);
 
     let unlistenDeepLink: (() => void) | undefined;

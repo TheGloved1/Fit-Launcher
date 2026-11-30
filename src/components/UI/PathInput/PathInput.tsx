@@ -49,11 +49,12 @@ export default function PathInput(props: PathInputProps) {
 
     const displayValidation = () =>
         typeof props.isValidPath !== "undefined" ? props.isValidPath : isValid();
-    createEffect(() => {
-        if (props.value) {
-            validatePath(props.value);
+    createEffect(
+        () => props.value,
+        (value) => {
+            if (value) void validatePath(value);
         }
-    }, () => {})
+    );
 
     return (
         <div class={`relative w-full ${props.class || ""}`}>

@@ -93,6 +93,11 @@ async clearGameCache() : Promise<Result<null, ScrapingError>> {
     else return { error: e  as any, status: "error" };
 }
 },
+/**
+ * Clean all cache and try to delete files
+ * 
+ * This will not wait for real deletion
+ */
 async clearImageCache() : Promise<Result<null, CacheError>> {
     try {
     return { data: await TAURI_INVOKE("clear_image_cache"), status: "ok" };
@@ -216,6 +221,9 @@ async debridGetDownloadLink(provider: DebridProvider, torrentId: string, file: D
     else return { error: e  as any, status: "error" };
 }
 },
+/**
+ * RD may return fewer links than files (archives)
+ */
 async debridGetDownloadLinks(provider: DebridProvider, torrentId: string, files: DebridFile[]) : Promise<Result<DebridDirectLink[], DebridError>> {
     try {
     return { data: await TAURI_INVOKE("debrid_get_download_links", { files, provider, torrentId }), status: "ok" };
@@ -386,6 +394,11 @@ async exportLaunchSessions(path: string) : Promise<Result<null, string>> {
 async extractFuckingfastDdl(fuckingfastLinks: string[]) : Promise<DirectLink[]> {
     return await TAURI_INVOKE("extract_fuckingfast_ddl", { fuckingfastLinks });
 },
+/**
+ * Finds the most likely game executable in a folder.
+ * Excludes common non-game executables like installers, uninstallers, and tools.
+ * Returns the path to the best candidate executable, or None if not found.
+ */
 async findGameExecutable(folderPath: string) : Promise<string | null> {
     return await TAURI_INVOKE("find_game_executable", { folderPath });
 },
@@ -408,6 +421,10 @@ async folderExclusionCleanup(policy: ExclusionCleanupPolicy) : Promise<Result<nu
 async getCollectionList() : Promise<GameCollection[]> {
     return await TAURI_INVOKE("get_collection_list");
 },
+/**
+ * TODO: this isn't workin at all btw
+ * 
+ */
 async getDatahosterLinks(gameLink: string, datahosterName: string) : Promise<string[] | null> {
     return await TAURI_INVOKE("get_datahoster_links", { datahosterName, gameLink });
 },
@@ -543,6 +560,9 @@ async getTorrentHash(torrent: number[]) : Promise<Result<string, string>> {
 async getUsedSpace() : Promise<number> {
     return await TAURI_INVOKE("get_used_space");
 },
+/**
+ * unique 16 bytes text ID for a game URL
+ */
 async hashUrl(url: string) : Promise<number> {
     return await TAURI_INVOKE("hash_url", { url });
 },
@@ -554,6 +574,26 @@ async importCookies(cookies: Cookies) : Promise<Result<null, string>> {
     else return { error: e  as any, status: "error" };
 }
 },
+/**
+ * json_path: path to a json file, in the form like:
+ * 
+ * ```json
+ * [
+ * {
+ * "name": "xxx",
+ * "value": "xxx"
+ * },
+ * {
+ * "name": "xxx",
+ * "value": "xxx"
+ * }
+ * ]
+ * ```
+ * 
+ * Extra fields are allowed.
+ * 
+ * Also, to make effect, an restart is required.
+ */
 async importCookiesFile(jsonPath: string) : Promise<Result<null, string>> {
     try {
     return { data: await TAURI_INVOKE("import_cookies_file", { jsonPath }), status: "ok" };
@@ -627,6 +667,11 @@ async listTorrentFiles(magnet: string) : Promise<Result<FileInfo[], TorrentApiEr
     else return { error: e  as any, status: "error" };
 }
 },
+/**
+ * Forward important frontend diagnostics into the same per-session log as
+ * backend tracing. Browser console output is not available in AppImages, so
+ * page-load failures must be observable from the app log itself.
+ */
 async logFrontendEvent(level: string, message: string) : Promise<Result<null, string>> {
     try {
     return { data: await TAURI_INVOKE("log_frontend_event", { level, message }), status: "ok" };
@@ -785,6 +830,10 @@ async resetInstallationSettings() : Promise<Result<null, SettingsConfigurationEr
     else return { error: e  as any, status: "error" };
 }
 },
+/**
+ * Set capacity, flush cache for shrink,
+ * and modify config (in-memory and on disk)
+ */
 async setCapacity(newCapacity: number) : Promise<Result<null, CacheError>> {
     try {
     return { data: await TAURI_INVOKE("set_capacity", { newCapacity }), status: "ok" };
@@ -793,6 +842,12 @@ async setCapacity(newCapacity: number) : Promise<Result<null, CacheError>> {
     else return { error: e  as any, status: "error" };
 }
 },
+/**
+ * Start an executable using tauri::command
+ * 
+ * Uses ShellExecuteW to delegate to the Windows shell, which handles UAC
+ * elevation automatically if the executable requires it.
+ */
 async startExecutable(path: string) : Promise<Result<null, string>> {
     try {
     return { data: await TAURI_INVOKE("start_executable", { path }), status: "ok" };
@@ -851,34 +906,34 @@ export type AttachType = { src: string | null; src_o: string | null; width: numb
 /**
  * https://aria2.github.io/manual/en/html/aria2c.html
  */
-export type Bittorrent = {
+export type Bittorrent = { 
 /**
  * Whether DHT is enabled for peer discovery.
  * Disabling this will reduce the ability to find peers in public swarms.
  */
-"enable-dht": boolean;
+"enable-dht": boolean; 
 /**
  * The port aria2 will listen on for incoming BitTorrent peer connections.
  * todo: Add randomization if port is blocked
  */
-"listen-port": number;
+"listen-port": number; 
 /**
  * The maximum number of peers to connect to for each torrent.
  */
-"max-peers": number;
+"max-peers": number; 
 /**
  * The upload/download ratio after which seeding should stop.
  * If `None`, no ratio limit is enforced (infinite seeding allowed).
  * IF `seed_time` and `seed_ratio` are set, seeding will ends when at least one of the conditions is satisfied.
  */
-"seed-ratio": number | null;
+"seed-ratio": number | null; 
 /**
  * The time (in minutes) to continue seeding after the download completes.
  * If `None`, no time limit is enforced (infinite seeding allowed).
  */
 "seed-time": number | null }
 export type CacheError = { LRU: string } | { Reqwest: string } | { Kanal: string } | { IO: string } | "CacheMissing" | "MimeGuess" | "ZeroCapacity"
-export type CacheSettings = {
+export type CacheSettings = { 
 /**
  * max image cache size, in bytes
  */
@@ -903,34 +958,34 @@ export type DebridProvider = "torbox" | "realdebrid" | "alldebrid"
 export type DebridProviderInfo = { id: DebridProvider; name: string; description: string; website: string; color: string; is_implemented: boolean; supports_cache_check: boolean }
 export type DebridTorrentInfo = { id: string; name: string; size: number; hash: string; files: DebridFile[] }
 export type DebridTorrentStatus = { id: string; status: string; is_ready: boolean; progress: number; speed: number | null; seeders: number | null; name: string; size: number }
-export type DirectLink = { url: string; filename: string;
+export type DirectLink = { url: string; filename: string; 
 /**
  * size in bytes
  */
 size: number }
 export type DownloadSource = "Ddl" | "Torrent"
 export type DownloadState = "active" | "paused" | "waiting" | "error" | "complete" | "installing" | "removed"
-export type DownloadedGame = {
+export type DownloadedGame = { 
 /**
  * Stable identity used by launch profiles and external integrations.
  */
-game_id: string; title: string; img: string;
+game_id: string; title: string; img: string; 
 /**
  * Game details: genres/tags, companies, languages, original size, repack size
  */
-details: string;
+details: string; 
 /**
  * Repack features section
  */
-features: string;
+features: string; 
 /**
  * Game description (the actual game info)
  */
-description: string;
+description: string; 
 /**
  * Gameplay features extracted from description
  */
-gameplay_features: string;
+gameplay_features: string; 
 /**
  * Included DLCs section
  */
@@ -950,41 +1005,41 @@ export type FileInfo = { file_name: string; length: number; file_index: number }
 export type FileStatus = { gid: string | null; status: DownloadState; total_length: number; completed_length: number; download_speed: number; upload_speed: number; files: File[]; info_hash: string | null }
 /**
  * 2. Aria2 RPC block
- *
+ * 
  */
 export type FitLauncherConfigAria2 = { port: number; token: string | null; start_daemon: boolean; file_allocation: FileAllocation }
 export type FitLauncherConfigV2 = { general: General; cache: CacheSettings; limits: TransferLimits; network: Connection; bittorrent: Bittorrent; rpc: FitLauncherConfigAria2 }
 export type FitLauncherDnsConfig = { system_conf: boolean; protocol: string; primary: string | null; secondary: string | null }
 /**
  * Game data extracted from FitGirl Repacks pages.
- *
+ * 
  * This unified struct is used for all game contexts:
  * - Newly added games
  * - Popular games
  * - Recently updated games
  * - Discovery carousel games (uses secondary_images field)
  */
-export type Game = { title: string; img: string;
+export type Game = { title: string; img: string; 
 /**
  * Game details: genres/tags, companies, languages, original size, repack size
  */
-details: string;
+details: string; 
 /**
  * Repack features section
  */
-features: string;
+features: string; 
 /**
  * Game description (the actual game info)
  */
-description: string;
+description: string; 
 /**
  * Gameplay features extracted from description
  */
-gameplay_features: string;
+gameplay_features: string; 
 /**
  * Included DLCs section
  */
-included_dlcs: string; magnetlink: string; href: string; tag: string;
+included_dlcs: string; magnetlink: string; href: string; tag: string; 
 /**
  * Secondary images for discovery view (empty for non-discovery games)
  */
@@ -1022,19 +1077,19 @@ export type TorrentJob = { torrent_bytes: number[]; file_indices: number[]; torr
 /**
  * In bytes/sec – `None` means unlimited
  */
-export type TransferLimits = {
+export type TransferLimits = { 
 /**
  * In bytes/sec – `None` means unlimited
  */
-"max-overall-download": number | null;
+"max-overall-download": number | null; 
 /**
  * In bytes/sec – `None` means unlimited
  */
-"max-overall-upload": number | null;
+"max-overall-upload": number | null; 
 /**
  * In bytes/sec – `None` means unlimited
  */
-"max-download": number | null;
+"max-download": number | null; 
 /**
  * In bytes/sec – `None` means unlimited
  */

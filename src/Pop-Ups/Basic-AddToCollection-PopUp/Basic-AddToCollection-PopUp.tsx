@@ -1,4 +1,5 @@
-import { createSignal, For, onSettled, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
+import { onSettledAsync } from "../../lib/solidCompat";
 import { message } from "@tauri-apps/plugin-dialog";
 import { showError } from "../../helpers/error";
 import Button from "../../components/UI/Button/Button";
@@ -51,7 +52,7 @@ const createAddToCollectionPopup = (props: AddToCollectionProps) => {
     props.action?.(addedTo);
   };
 
-  onSettled(async () => {
+  onSettledAsync(async () => {
     const allCollections = await libraryApi.getCollectionsList();
     const filtered = allCollections.filter(
       (c) => c.name !== "downloaded_games" && c.name !== "games_to_download"

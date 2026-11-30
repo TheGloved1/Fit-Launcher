@@ -1,11 +1,11 @@
-import { createContext, useContext, createSignal, createMemo, Accessor, onSettled, onCleanup } from "solid-js";
+import { createContext, useContext, createSignal, createMemo, Accessor, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createResource } from "../../lib/solidCompat";
 import type { Game } from "../../bindings";
 import { GamesCacheApi } from "../../api/cache/api";
 import { FilterState, DEFAULT_FILTER_STATE, SizeRange } from "../../types/filters";
 import { getAllGenres, getSizeRange, filterGames } from "../../helpers/gameFilters";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { listen } from "@tauri-apps/api/event";
 
 const cache = new GamesCacheApi();
 
@@ -47,13 +47,10 @@ export function GamehubProvider(props: { children: JSX.Element }) {
   const [filters, setFilters] = createSignal<FilterState>(DEFAULT_FILTER_STATE);
 
   onSettled(() => {
-    let unlisten: UnlistenFn | undefined;
     listen('backend-ready', () => {
       cache.clearCache();
       refetch();
-    }).then(fn => { unlisten = fn; });
-
-    onCleanup(() => { unlisten?.(); });
+    });
   });
 
   // Accessors for each category

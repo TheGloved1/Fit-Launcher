@@ -1,4 +1,5 @@
-import { createSignal, onSettled, createEffect, Show } from "solid-js";
+import { createSignal, createEffect, Show } from "solid-js";
+import { onSettledAsync } from "../../../../../lib/solidCompat";
 import { load } from "@tauri-apps/plugin-store";
 import { DefaultTheme, defaultThemes } from "../../../../../types/theme";
 import type { GamehubSettings } from "../../../../../bindings";
@@ -18,7 +19,7 @@ export default function DisplayPart(props: SettingsSectionProps<GamehubSettings>
     const [currentTheme, setCurrentTheme] = createSignal<string>("Dark Purple");
     const [blurAmount, setBlurAmount] = createSignal<number>(5);
 
-  onSettled(async () => {
+    onSettledAsync(async () => {
         try {
             const allThemes = await themeAPI.getAllThemes();
             setNewThemes(allThemes.filter(t => !defaultThemes.includes(t as DefaultTheme)));
@@ -38,13 +39,16 @@ export default function DisplayPart(props: SettingsSectionProps<GamehubSettings>
         }
     });
 
-    createEffect(() => {
+    createEffect(
+      () => blurAmount(),
+      (amount) => {
         const el = document.querySelector(".background-blur-whole") as HTMLElement | null;
-        if (el) el.style.backdropFilter = `blur(${blurAmount()}px)`;
+        if (el) el.style.backdropFilter = `blur(${amount}px)`;
         load("background_store.json", { autoSave: false, defaults: {} }).then(store => {
-            store.set("blur_amount", blurAmount());
+            store.set("blur_amount", amount);
         });
-    }, () => {});
+      },
+    );
 
     return (
         <Show when={props.settings} fallback={<LoadingPage />}>

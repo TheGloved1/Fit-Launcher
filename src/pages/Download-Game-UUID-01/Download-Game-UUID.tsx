@@ -56,9 +56,11 @@ const DownloadGameUUIDPage = () => {
     });
 
     // First time popup to enable comments 
-    createEffect(() => {
+    createEffect(
+      () => ({ loading: allowComments.loading(), allowed: allowComments() }),
+      ({ loading, allowed }) => {
         const hasSeenPopup = localStorage.getItem(COMMENTS_POPUP_SHOWN_KEY);
-        if (!allowComments.loading && !allowComments() && !hasSeenPopup) {
+        if (!loading && !allowed && !hasSeenPopup) {
             createChoiceCheckboxPopup({
                 infoTitle: "Enable Comments",
                 infoMessage: "This involves fetching data from third party services.",
@@ -80,7 +82,8 @@ const DownloadGameUUIDPage = () => {
             })
 
         }
-    }, () => {});
+      },
+    );
 
     return (
         <Switch>

@@ -1,4 +1,4 @@
-import { createSignal, createEffect, onCleanup, Show, For, createMemo } from 'solid-js';
+import { createSignal, createEffect, Show, For, createMemo } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { useNavigate } from '@solidjs/router';
 import { commands } from '../../../../bindings';
@@ -15,13 +15,16 @@ export default function PopularGames() {
   const navigate = useNavigate();
 
   // Auto-cycle through games
-  createEffect(() => {
-    if (popular().length === 0) return;
-    const interval = setInterval(() => {
-      if (!isHovered()) setSelected(i => (i + 1) % popular().length);
-    }, 10000);
-    onCleanup(() => clearInterval(interval));
-  }, () => {});
+  createEffect(
+    () => popular().length,
+    (length) => {
+      if (length === 0) return;
+      const interval = setInterval(() => {
+        if (!isHovered()) setSelected(i => (i + 1) % length);
+      }, 10000);
+      return () => clearInterval(interval);
+    },
+  );
 
   const current = createMemo(() => popular()[selected()]);
 

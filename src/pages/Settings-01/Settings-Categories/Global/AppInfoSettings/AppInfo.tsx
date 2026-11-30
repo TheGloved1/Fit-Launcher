@@ -1,5 +1,6 @@
 import { getTauriVersion, getVersion } from '@tauri-apps/api/app';
-import { Show, createSignal, onSettled } from 'solid-js';
+import { Show, createSignal } from 'solid-js';
+import { onSettledAsync } from '../../../../../lib/solidCompat';
 import type { JSX } from '@solidjs/web';
 import { GitFork, InfoIcon, MessageCircle, Code2, Heart } from 'lucide-solid';
 import PageGroup from '../../Components/PageGroup';
@@ -31,7 +32,7 @@ function AppInfoContent() {
         return `${day}-${month}-${year}`;
     }
 
-    onSettled(async () => {
+    onSettledAsync(async () => {
         try {
             const version = await getVersion();
             const tauriVersion = await getTauriVersion();

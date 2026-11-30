@@ -1,4 +1,10 @@
-import { createRenderEffect, createSignal } from "solid-js";
+import { createEffect, createSignal, onSettled } from "solid-js";
+
+/** Run async initialization after Solid has settled without returning its
+ * Promise to Solid 2, which only accepts synchronous cleanup functions. */
+export function onSettledAsync(callback: () => Promise<void | (() => void)>): void {
+  onSettled(() => { void callback().then(() => undefined); });
+}
 
 type Resource<T> = (() => T | undefined) & {
   loading: () => boolean;
@@ -13,8 +19,6 @@ export function createResource<T, S = T>(
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<unknown>();
   const source = maybeFetcher ? sourceOrFetcher as () => S | Promise<S> : () => undefined;
-  const fetcher = maybeFetcher ?? (sourceOrFetcher as () => Promise<T>);
-
   const run = async (input?: S) => {
     setLoading(true);
     setError(undefined);
@@ -30,10 +34,9 @@ export function createResource<T, S = T>(
     }
   };
 
-  // createEffect is deferred until a signal changes in Solid 2. Resources
-  // must fetch once during component creation, so use the render-phase effect
-  // for the initial request and for subsequent route changes.
-  createRenderEffect(
+  // Resource state writes belong in Solid 2's user-effect phase. This also
+  // runs once after mount and reruns whenever a source accessor changes.
+  createEffect(
     () => source(),
     (input) => { void run(input as S); },
   );

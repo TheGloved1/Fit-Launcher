@@ -1,4 +1,5 @@
-import { createSignal, onSettled, For, Show } from "solid-js";
+import { createSignal, For, Show } from "solid-js";
+import { onSettledAsync } from "../../lib/solidCompat";
 import { showError } from "../../helpers/error";
 import CollectionList from './CollectionList/CollectionList';
 import GameDownloadedItem, { LayoutType } from "./GameDownloadedItem/GameDownloadedItem";
@@ -24,7 +25,7 @@ function Library() {
   const [downloadedGamesList, setDownloadedGamesList] = createSignal<DownloadedGame[]>([]);
   const [layoutType, setLayoutType] = createSignal<LayoutType>("column");
 
-  onSettled(async () => {
+  onSettledAsync(async () => {
     try {
       const [collections, downloadedGames, gamesToDownload] = await Promise.all([
         libraryAPI.getCollectionsList(),

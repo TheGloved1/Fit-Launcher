@@ -23,12 +23,14 @@ export function ScreenshotGallery(props: ScreenshotGalleryProps) {
 
 
 
-    createEffect(() => {
-        const count = imageCount();
-        if (count > 0 && currentIndex() >= count) {
+    createEffect(
+        () => ({ count: imageCount(), index: currentIndex() }),
+        ({ count, index }) => {
+        if (count > 0 && index >= count) {
             setCurrentIndex(0);
         }
-    }, () => {});
+        },
+    );
 
     const startCycle = () => {
         if (props.autoPlayInterval && imageCount() > 1 && !isHovered()) {
@@ -90,11 +92,14 @@ export function ScreenshotGallery(props: ScreenshotGalleryProps) {
         startCycle();
     };
 
-    createEffect(() => {
-        if (imageCount() > 0) {
+    createEffect(
+        () => imageCount(),
+        (count) => {
+        if (count > 0) {
             startCycle();
         }
-    }, () => {});
+        },
+    );
 
     onCleanup(() => {
         clearInterval(cycleIntervalID);

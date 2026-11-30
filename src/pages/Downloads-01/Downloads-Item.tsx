@@ -175,8 +175,9 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
     };
 
 
-    createEffect(() => {
-        const status = jobStatus();
+    createEffect(
+      () => jobStatus(),
+      (status) => {
         if (!status) return;
 
         const newFiles: Record<string, File> = {};
@@ -188,7 +189,8 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
         }
 
         setFileStore(reconcile(newFiles));
-    }, () => {});
+      },
+    );
 
 
 

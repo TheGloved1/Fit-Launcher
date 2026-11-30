@@ -11,13 +11,15 @@ export default function GeneralSettingsPart(props: SettingsSectionProps<General>
     const [valid, setValid] = createSignal<boolean>(false);
 
     // Sync path from props on initial load
-    createEffect(() => {
-        const downloadDir = props.settings().download_dir;
+    createEffect(
+      () => props.settings().download_dir,
+      (downloadDir) => {
         if (downloadDir && !path()) {
             setPath(downloadDir);
             setValid(true);
         }
-    }, () => {});
+      },
+    );
 
     return (
         <PageGroup title="Global Configuration">

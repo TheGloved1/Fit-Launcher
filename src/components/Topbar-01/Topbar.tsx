@@ -1,5 +1,6 @@
 import { Compass, Download, Home, Library, Maximize2, Minimize2, Minus, Settings, X } from "lucide-solid";
-import { createSignal, onSettled, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
+import { onSettledAsync } from "../../lib/solidCompat";
 import Searchbar from "./Topbar-Components-01/Searchbar-01/Searchbar";
 import { listen, Event } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -98,7 +99,7 @@ export default function Topbar() {
 
 
 
-  onSettled(async () => {
+  onSettledAsync(async () => {
     setIsMaximized(await appWindow.isMaximized());
     setIsFullscreen(await appWindow.isFullscreen());
 

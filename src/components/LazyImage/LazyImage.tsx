@@ -1,6 +1,6 @@
 import {
     createSignal,
-    createEffect,
+    createTrackedEffect,
     Show,
     onCleanup,
     onSettled
@@ -38,7 +38,8 @@ export default function LazyImage(props: LazyImageProps) {
         });
     });
 
-    createEffect(async () => {
+    createTrackedEffect(() => {
+        void (async () => {
         const e = entry();
         if (!e) return;
         if (loaded() && props.src == currentUrl()) return;
@@ -74,7 +75,8 @@ export default function LazyImage(props: LazyImageProps) {
             }
             console.error("Error setting src: ", err)
         }
-    }, () => {});
+        })();
+    });
 
     onCleanup(() => {
         abort.abort();

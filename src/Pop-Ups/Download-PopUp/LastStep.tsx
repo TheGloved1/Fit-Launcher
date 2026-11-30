@@ -1,6 +1,7 @@
 import { showError } from "../../helpers/error";
 import { AlertTriangle, Box, ChevronDown, ChevronRight, Download, Info, Languages, MemoryStick, X, Zap, Loader2 } from "lucide-solid";
-import { createSignal, For, onSettled, Show, Component } from "solid-js";
+import { createSignal, For, Show, Component } from "solid-js";
+import { onSettledAsync } from "../../lib/solidCompat";
 import { render } from "@solidjs/web";
 import { FileInfo, DebridProvider, DebridFile, DebridProviderInfo } from "../../bindings";
 import { Modal } from "../Modal/Modal";
@@ -176,7 +177,7 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
             name: string;
         } | null>(null);
 
-        onSettled(async () => {
+        onSettledAsync(async () => {
             try {
                 if (props.downloadType === "bittorrent") {
                     await initTorrent();

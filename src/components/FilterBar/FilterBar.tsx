@@ -31,21 +31,25 @@ export default function FilterBar(props: FilterBarProps) {
   const [originalMax, setOriginalMax] = createSignal(props.originalSizeRange.max);
 
   // Sync local state with filter reset
-  createEffect(() => {
-    const repack = props.filters.repackSizeRange;
-    if (!repack) {
-      setRepackMin(props.repackSizeRange.min);
-      setRepackMax(props.repackSizeRange.max);
-    }
-  }, () => {});
+  createEffect(
+    () => props.filters.repackSizeRange,
+    (repack) => {
+      if (!repack) {
+        setRepackMin(props.repackSizeRange.min);
+        setRepackMax(props.repackSizeRange.max);
+      }
+    },
+  );
 
-  createEffect(() => {
-    const original = props.filters.originalSizeRange;
-    if (!original) {
-      setOriginalMin(props.originalSizeRange.min);
-      setOriginalMax(props.originalSizeRange.max);
-    }
-  }, () => {});
+  createEffect(
+    () => props.filters.originalSizeRange,
+    (original) => {
+      if (!original) {
+        setOriginalMin(props.originalSizeRange.min);
+        setOriginalMax(props.originalSizeRange.max);
+      }
+    },
+  );
 
   // Derived
   const activeFilterCount = createMemo(() => {

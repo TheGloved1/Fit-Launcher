@@ -1,4 +1,5 @@
-import { createSignal, onSettled, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
+import { onSettledAsync } from "../../../../lib/solidCompat";
 import type { JSX } from "@solidjs/web";
 import { invoke } from "@tauri-apps/api/core";
 import { confirm } from "@tauri-apps/plugin-dialog";
@@ -47,7 +48,7 @@ function GlobalSettingsPage(props: { settingsPart: GlobalSettingsPart }): JSX.El
     }
   }
 
-  onSettled(async () => {
+  onSettledAsync(async () => {
     getCurrentSettings();
 
     const download = await DownloadSettingsApi.getDownloadSettings();
