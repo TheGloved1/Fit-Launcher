@@ -161,13 +161,6 @@ impl InstallerRunner {
     fn build_component_args(&self) -> String {
         let mut components = Vec::new();
 
-        if self.options.install_directx {
-            components.push("directx");
-        }
-        if self.options.install_vcredist {
-            components.push("microsoft");
-        }
-
         if components.is_empty() {
             String::new()
         } else {

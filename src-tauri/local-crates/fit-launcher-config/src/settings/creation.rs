@@ -9,8 +9,6 @@ pub struct InstallationSettings {
     pub auto_clean: bool,
     pub auto_install: bool,
     pub two_gb_limit: bool,
-    pub directx_install: bool,
-    pub microsoftcpp_install: bool,
     #[serde(default)]
     pub auto_add_to_steam: bool,
     #[serde(default)]
@@ -23,8 +21,6 @@ impl Default for InstallationSettings {
             auto_clean: true,
             auto_install: true,
             two_gb_limit: true,
-            directx_install: true,
-            microsoftcpp_install: true,
             auto_add_to_steam: false,
             runtime_directory: None,
         }

@@ -30,14 +30,11 @@ export default function createDownloadPopup(props: DownloadPopupProps) {
     const [pathInput, setPathInput] = createSignal<string>("");
     const [isPathValid, setIsPathValid] = createSignal(false);
     const [isInitialized, setIsInitialized] = createSignal(false);
-    const [folderExclusion, setFolderExclusion] = createSignal<boolean>(true);
 
     const [installationSettings, setInstallationSettings] = createSignal<InstallationSettings>({
       auto_clean: false,
       auto_install: false,
       two_gb_limit: false,
-      directx_install: false,
-      microsoftcpp_install: false,
       auto_add_to_steam: false,
     });
     const checkboxOptions = [
@@ -68,7 +65,6 @@ export default function createDownloadPopup(props: DownloadPopupProps) {
         if (downloadSettings.status === "ok") {
           console.log("settings: ", downloadSettings.data)
           setPathInput(downloadSettings.data.general.download_dir);
-          setFolderExclusion(downloadSettings.data.general.folder_exclusion)
           setIsPathValid(true);
         } else {
           setPathInput("");
@@ -89,7 +85,6 @@ export default function createDownloadPopup(props: DownloadPopupProps) {
       destroy()
       createLastStepDownloadPopup({
         ...props,
-        folderExclusion: folderExclusion(),
       });
     }
 
@@ -147,21 +142,6 @@ export default function createDownloadPopup(props: DownloadPopupProps) {
                   </p>
                 </Show>
 
-                {/* Defender Exclusion Checkbox */}
-                <div class="mt-3 flex flex-col">
-                  <label class="flex items-center gap-2 cursor-pointer select-none">
-                    <Checkbox
-                      checked={folderExclusion()}
-                      action={() => { setFolderExclusion(!folderExclusion()) }}
-                    />
-                    <span class="text-sm text-text">
-                      Exclude this folder from Windows Defender (recommended to prevent installation issues)
-                    </span>
-                  </label>
-                  <p class="text-xs text-muted ml-6 mt-0.5">
-                    Needed so Windows Defender doesn’t block or remove installation files.
-                  </p>
-                </div>
               </div>
 
 

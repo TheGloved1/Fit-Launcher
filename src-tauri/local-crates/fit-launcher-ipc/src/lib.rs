@@ -95,21 +95,9 @@ impl std::fmt::Display for ExclusionAction {
 // Commands (GUI → Controller)
 // ─────────────────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct InstallOptions {
     pub two_gb_limit: bool,
-    pub install_directx: bool,
-    pub install_vcredist: bool,
-}
-
-impl Default for InstallOptions {
-    fn default() -> Self {
-        Self {
-            two_gb_limit: false,
-            install_directx: true,
-            install_vcredist: true,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

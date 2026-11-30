@@ -27,7 +27,7 @@ export function resolveError(error: unknown): string {
     errorMessage.includes("dm")
   ) {
     console.error(errorMessage);
-    return "Download service failed to initialize. This may occur if:\n\n• BitTorrent ports are reserved by Windows\n• WSL, Docker, or Hyper-V is reserving the port range\n• Another torrent client is running\n• Windows Firewall is blocking the app\n\nTry restarting your computer or check Windows port exclusions.";
+    return "Download service failed to initialize. This may occur if:\n\n• The BitTorrent port is already in use\n• Another torrent client is running\n• A firewall is blocking the app\n\nTry restarting Fit Launcher or checking your firewall and network settings.";
   }
 
   if (errorMessage.includes("state not managed")) {

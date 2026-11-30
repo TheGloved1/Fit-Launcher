@@ -2,7 +2,7 @@ import { showError } from "../../helpers/error";
 import { AlertTriangle, Box, ChevronDown, ChevronRight, Download, Info, Languages, MemoryStick, X, Zap, Loader2 } from "lucide-solid";
 import { createSignal, For, onSettled, Show, Component } from "solid-js";
 import { render } from "@solidjs/web";
-import { FileInfo, DebridProvider, DebridFile, DebridProviderInfo, ExclusionAction, commands } from "../../bindings";
+import { FileInfo, DebridProvider, DebridFile, DebridProviderInfo } from "../../bindings";
 import { Modal } from "../Modal/Modal";
 import { DownloadPopupProps } from "../../types/popup";
 import { DownloadSettingsApi } from "../../api/settings/api";
@@ -137,7 +137,6 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
     const LastStepPopup = () => {
         const [loading, setLoading] = createSignal(true);
         const [error, setError] = createSignal<string | null>(null);
-        const [folderExclusion, setFolderExclusion] = createSignal<boolean>(false);
         // Torrent state
         const [listFiles, setListFiles] = createSignal<FileInfo[]>([]);
         const [selectedFileIndices, setSelectedFileIndices] = createSignal(new Set<number>());
@@ -178,7 +177,6 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
         } | null>(null);
 
         onSettled(async () => {
-            setFolderExclusion(props.folderExclusion)
             try {
                 if (props.downloadType === "bittorrent") {
                     await initTorrent();
@@ -265,21 +263,6 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
             }
 
             const path = settings.data.general.download_dir;
-
-            if (folderExclusion()) {
-                console.log("performing folder exclusion...");
-                try {
-                    const exclusionAction: ExclusionAction = { Add: path };
-                    const res = await commands.folderExclusion(exclusionAction);
-                    console.log("Folder successfully excluded:", res);
-                } catch (err) {
-                    console.error("Failed to exclude folder from Defender:", err);
-                    await showError(
-                        "Could not exclude download folder from Windows Defender. The installation might be blocked.",
-                        "Warning"
-                    );
-                }
-            }
 
             // If debrid provider is selected, use the debrid download handler
             if (selectedDebridProvider()) {

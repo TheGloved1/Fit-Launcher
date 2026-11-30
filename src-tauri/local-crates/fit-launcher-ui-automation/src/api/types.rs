@@ -188,8 +188,6 @@ impl InstallationJob {
             let settings = get_installation_settings();
             let options = InstallOptions {
                 two_gb_limit: settings.two_gb_limit,
-                install_directx: settings.directx_install,
-                install_vcredist: settings.microsoftcpp_install,
             };
 
             let job_id_str = id.to_string();

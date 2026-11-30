@@ -1,12 +1,12 @@
 import { message } from "@tauri-apps/plugin-dialog";
-import { DownloadSettingsApi, GlobalSettingsApi } from "../settings/api";
-import { commands, ExclusionCleanupPolicy, Job } from "../../bindings";
+import { GlobalSettingsApi } from "../settings/api";
+import { commands, Job } from "../../bindings";
 import { listen, emit } from "@tauri-apps/api/event";
 import { LibraryApi } from "../library/api";
 import { handleInstallerError } from "../../helpers/installer-error";
 
 /**
- * Event-driven installer service using WinEvents hooks.
+ * Event-driven installer service using installation lifecycle hooks.
  * Flow: setup::hook::started -> setup::hook::stopped (success: true/false)
  */
 class InstallerService {
@@ -17,26 +17,6 @@ class InstallerService {
   private failedInstalls = new Set<string>();
   private installingJobs = new Set<string>();
   private lastErrors = new Map<string, string>();
-
-  async unexcludeFolder(installPath: string) {
-    const settings = await DownloadSettingsApi.getDownloadSettings();
-    if (
-      settings.status === "ok" &&
-      settings.data.general.folder_exclusion_cleanup
-    ) {
-      const exclusionPolicy: ExclusionCleanupPolicy = {
-        RemoveAfterInstall: installPath,
-      };
-      const res = await commands.folderExclusionCleanup(exclusionPolicy);
-
-      if (res.status === "ok") {
-        console.log("Exclusion Folder Policy completed successfully");
-        return;
-      } else {
-        console.error("Error in the Exclusion Folder Policy:", res.error);
-      }
-    }
-  }
 
   start() {
     if (this.started) return;
@@ -156,7 +136,6 @@ class InstallerService {
             jobId: job.id,
             state: "success",
           });
-          await this.unexcludeFolder(job.metadata.target_path);
         } catch (err) {
           console.error("[Installer] Error in success handler:", err);
         }

@@ -33,8 +33,6 @@ export const SidebarSection = (props: SidebarSectionProps) => {
             infoTitle: "Download Game",
             infoMessage: `Do you want to download ${g.title}`,
             downloadedGame: g,
-            //todo: add in config settings
-            folderExclusion: false,
             gameDetails: props.gameDetails(),
             downloadType,
             onFinish: () => navigate("/downloads-page")
