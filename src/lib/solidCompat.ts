@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onSettled } from "solid-js";
+import { createEffect, createSignal, onCleanup, onSettled } from "solid-js";
 
 /** Run async initialization after Solid has settled without returning its
  * Promise to Solid 2, which only accepts synchronous cleanup functions. */
@@ -22,18 +22,21 @@ export function createResource<T, S = T>(
   const [loading, setLoading] = createSignal(true);
   const [error, setError] = createSignal<unknown>();
   const source = maybeFetcher ? sourceOrFetcher as () => S | Promise<S> : () => undefined;
+  let requestId = 0;
+  let disposed = false;
   const run = async (input?: S) => {
+    const currentRequest = ++requestId;
     setLoading(true);
     setError(undefined);
     try {
       const next = await (maybeFetcher
         ? maybeFetcher(input as S)
         : (sourceOrFetcher as () => Promise<T>)());
-      setValue(() => next as T);
+      if (!disposed && currentRequest === requestId) setValue(() => next as T);
     } catch (nextError) {
-      setError(nextError);
+      if (!disposed && currentRequest === requestId) setError(nextError);
     } finally {
-      setLoading(false);
+      if (!disposed && currentRequest === requestId) setLoading(false);
     }
   };
 
@@ -43,6 +46,10 @@ export function createResource<T, S = T>(
     () => source(),
     (input) => { void run(input as S); },
   );
+  onCleanup(() => {
+    disposed = true;
+    requestId += 1;
+  });
 
   const resource = (() => value()) as Resource<T>;
   resource.loading = loading;

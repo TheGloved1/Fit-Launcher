@@ -66,6 +66,8 @@ export default function LazyImage(props: LazyImageProps) {
             );
             mergedSignal.cleanup();
 
+            if (abort.signal.aborted) return;
+
             if (result.status === "ok") {
                 setCurrentSrc(result.data);
             } else {

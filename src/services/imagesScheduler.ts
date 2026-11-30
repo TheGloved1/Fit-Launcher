@@ -66,10 +66,10 @@ function runQueue() {
   );
   cachedDownloadImage(task.src)
     .then((v) => {
-      if (!task.signal.aborted) task.resolve(v);
+      task.resolve(v);
     })
     .catch((e) => {
-      if (!task.signal.aborted) task.reject(e);
+      task.reject(e);
     })
     .finally(() => {
       active--;

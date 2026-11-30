@@ -26,6 +26,14 @@ static PER_HOST_SEMAPHORE: LazyLock<SkipMap<String, Semaphore>> = LazyLock::new(
 static URL_DOWNLOAD_CACHING: LazyLock<SkipMap<String, Arc<AtomicBool>>> =
     LazyLock::new(SkipMap::new);
 
+struct ImageFlightGuard(Arc<AtomicBool>);
+
+impl Drop for ImageFlightGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
 #[tauri::command]
 #[specta]
 pub fn get_used_space(manager: tauri::State<'_, Arc<CacheManager>>) -> u64 {
@@ -79,16 +87,23 @@ pub async fn cached_download_image(
         .get_or_insert_with(image_url.clone(), || Arc::new(AtomicBool::new(false)));
     let caching = entry.value().clone();
 
-    // Note: this is best-effort to reduce repeated download
-    while caching.load(Ordering::Acquire) {
-        tokio::time::sleep(Duration::from_millis(10)).await;
+    // Never wait forever if a previous request exited through an error path.
+    if tokio::time::timeout(Duration::from_secs(10), async {
+        while caching.load(Ordering::Acquire) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .is_err()
+    {
+        return Err(CacheError::IO("timed out waiting for image request".into()));
     }
     caching.store(true, Ordering::Release);
+    let _flight = ImageFlightGuard(caching.clone());
 
     // Check cache first
     if let Ok(data_uri) = data_uri_from_cache(&manager, &image_url).await {
         trace!("cache hit: {image_url}");
-        caching.store(false, Ordering::Release);
         return Ok(data_uri);
     }
 
@@ -141,14 +156,12 @@ pub async fn cached_download_image(
 
                 tauri::async_runtime::spawn(async move {
                     cache_image_async(manager, image_url_clone, mime_clone, bytes, file_size).await;
-                    caching.store(false, Ordering::Release);
                 });
 
                 return Ok(data_uri);
             }
             Err(e) if try_ == try_times - 1 => {
                 error!("failed to download {image_url}: {e}");
-                caching.store(false, Ordering::Release);
                 return Err(e.into());
             }
             Err(e) => {
