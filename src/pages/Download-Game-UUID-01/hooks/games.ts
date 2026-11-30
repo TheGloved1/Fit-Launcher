@@ -47,6 +47,7 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T
 
 export const useGameResource = (href: () => string) => {
   const fetcher = async (gameHref: string) => {
+    const startedAt = performance.now();
     logDebug("game-detail", "resource fetch started", { href: gameHref });
     if (!gameHref) {
       logWarning("game-detail", "resource fetch skipped because href is empty");
@@ -55,26 +56,50 @@ export const useGameResource = (href: () => string) => {
 
     // Read the database first so a slow or unavailable source site cannot hold
     // the entire detail page behind an uncapped network request.
+    const cacheLookupStartedAt = performance.now();
     const cached = await commands.getSingularGameLocal(gameHref);
+    logDebug("game-detail", "local cache lookup completed", {
+      elapsedMs: Math.round(performance.now() - cacheLookupStartedAt),
+      href: gameHref,
+      status: cached.status,
+    });
     if (cached.status === "ok") {
-      logDebug("game-detail", "local cache returned game", { href: gameHref, title: cached.data.title });
-      void withTimeout(cache.getSingularGameInfo(gameHref), GAME_REQUEST_TIMEOUT_MS).catch((error) => {
-        logWarning("game-detail", "background refresh failed", { error: String(error), href: gameHref });
+      logDebug("game-detail", "local cache returned game", {
+        href: gameHref,
+        title: cached.data.title,
+        totalElapsedMs: Math.round(performance.now() - startedAt),
       });
+      void withTimeout(cache.getSingularGameInfo(gameHref), GAME_REQUEST_TIMEOUT_MS)
+        .then(() => logDebug("game-detail", "background refresh completed", {
+          elapsedMs: Math.round(performance.now() - startedAt),
+          href: gameHref,
+        }))
+        .catch((error) => {
+          logWarning("game-detail", "background refresh failed", { error: String(error), href: gameHref });
+        });
       return library.gameToDownloadedGame(cached.data);
     }
 
     logDebug("game-detail", "local cache miss; requesting scraper refresh", { error: cached.error, href: gameHref });
 
     try {
+      const refreshStartedAt = performance.now();
       await withTimeout(cache.getSingularGameInfo(gameHref), GAME_REQUEST_TIMEOUT_MS);
+      logDebug("game-detail", "scraper refresh completed", {
+        elapsedMs: Math.round(performance.now() - refreshStartedAt),
+        href: gameHref,
+      });
     } catch (error) {
       logError("game-detail", "scraper refresh failed", { error: String(error), href: gameHref });
       return null;
     }
 
     const refreshed = await commands.getSingularGameLocal(gameHref);
-    logDebug("game-detail", "local cache read after refresh", { href: gameHref, status: refreshed.status });
+    logDebug("game-detail", "local cache read after refresh", {
+      href: gameHref,
+      status: refreshed.status,
+      totalElapsedMs: Math.round(performance.now() - startedAt),
+    });
     return refreshed.status === "ok" ? library.gameToDownloadedGame(refreshed.data) : null;
   };
 
@@ -95,9 +120,14 @@ export const useGameImages = (href: () => string) => {
     setImages([]);
     unlisten?.();
 
+    const imageFetchStartedAt = performance.now();
     const cached = await cache.getGameImages(h);
     if (cached.status === "ok") {
-      logDebug("game-detail-images", "image cache returned images", { count: cached.data.length, href: h });
+      logDebug("game-detail-images", "image cache returned images", {
+        count: cached.data.length,
+        elapsedMs: Math.round(performance.now() - imageFetchStartedAt),
+        href: h,
+      });
       setImages(cached.data);
     } else {
       logWarning("game-detail-images", "image cache request failed", { error: cached.error, href: h });

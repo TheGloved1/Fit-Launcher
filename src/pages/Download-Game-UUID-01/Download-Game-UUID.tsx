@@ -31,6 +31,12 @@ const DownloadGameUUIDPage = () => {
     const location = useLocation<GamePageState>();
     const gameHref = () => location.state?.gameHref ?? new URLSearchParams(location.search).get("href") ?? "";
 
+    logDebug("game-detail-page", "detail route mounted", {
+        pathname: location.pathname,
+        href: gameHref(),
+        hasRouteState: Boolean(location.state?.gameHref),
+    });
+
     const game = useGameResource(gameHref);
     const images = useGameImages(gameHref);
     const debrid = useDebridCache(game);
