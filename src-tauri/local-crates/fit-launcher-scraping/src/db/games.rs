@@ -50,7 +50,6 @@ pub fn insert_sitemap_stub(
         INSERT INTO games (url_hash, href, slug, title, is_scraped, source_sitemap, created_at, updated_at)
         VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?6)
         ON CONFLICT(href) DO UPDATE SET
-            url_hash = excluded.url_hash,
             slug = excluded.slug,
             title = excluded.title,
             source_sitemap = excluded.source_sitemap,
@@ -75,7 +74,6 @@ pub fn batch_insert_sitemap_stubs(
             "INSERT INTO games (url_hash, href, slug, title, is_scraped, source_sitemap, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?6)
              ON CONFLICT(href) DO UPDATE SET
-                url_hash = excluded.url_hash,
                 slug = excluded.slug,
                 title = excluded.title,
                 source_sitemap = excluded.source_sitemap,
@@ -104,7 +102,6 @@ pub fn upsert_game(conn: &Connection, url_hash: i64, game: &Game) -> Result<(), 
                           pastebin_link, magnetlink, tag, secondary_images, is_scraped, created_at, updated_at)
         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 1, ?15, ?15)
         ON CONFLICT(href) DO UPDATE SET
-            url_hash = excluded.url_hash,
             title = excluded.title,
             img = excluded.img,
             details = excluded.details,
@@ -169,6 +166,32 @@ pub fn get_game_by_hash(conn: &Connection, url_hash: i64) -> Result<Option<Game>
     Ok(result)
 }
 
+pub fn get_game_by_href(conn: &Connection, href: &str) -> Result<Option<Game>, ScrapingError> {
+    let mut stmt = conn.prepare(
+        "SELECT href, title, img, details, features, description, gameplay_features, included_dlcs, pastebin_link, magnetlink, tag, secondary_images
+         FROM games WHERE href = ?1 AND is_scraped = 1",
+    )?;
+    let result = stmt
+        .query_row(params![href], |row| {
+            Ok(Game {
+                href: row.get(0)?,
+                title: row.get(1)?,
+                img: row.get(2)?,
+                details: row.get(3)?,
+                features: row.get(4)?,
+                description: row.get(5)?,
+                gameplay_features: row.get(6)?,
+                included_dlcs: row.get(7)?,
+                pastebin_link: row.get(8)?,
+                magnetlink: row.get(9)?,
+                tag: row.get(10)?,
+                secondary_images: parse_secondary_images(row.get(11)?),
+            })
+        })
+        .optional()?;
+    Ok(result)
+}
+
 pub fn is_game_cache_valid(
     conn: &Connection,
     url_hash: i64,
@@ -179,6 +202,20 @@ pub fn is_game_cache_valid(
         "SELECT 1 FROM games WHERE url_hash = ?1 AND is_scraped = 1 AND updated_at > ?2",
     )?;
     Ok(stmt.exists(params![url_hash, cutoff])?)
+}
+
+pub fn is_game_cache_valid_by_href(
+    conn: &Connection,
+    href: &str,
+    expiry_secs: i64,
+) -> Result<bool, ScrapingError> {
+    let cutoff = now_timestamp() - expiry_secs;
+    let mut stmt =
+        conn.prepare("SELECT 1 FROM games WHERE href = ?1 AND is_scraped = 1 AND updated_at > ?2")?;
+    Ok(stmt
+        .query_row(params![href, cutoff], |_| Ok(true))
+        .optional()?
+        .unwrap_or(false))
 }
 
 pub fn cleanup_expired_games(conn: &Connection, expiry_secs: i64) -> Result<usize, ScrapingError> {
@@ -305,7 +342,15 @@ pub fn set_category_games(
     )?;
 
     for (position, game) in games.iter().enumerate() {
-        let url_hash = hash_fn(&game.href);
+        let requested_hash = hash_fn(&game.href);
+        let stored_hash = tx
+            .query_row(
+                "SELECT url_hash FROM games WHERE href = ?1",
+                params![&game.href],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?
+            .unwrap_or(requested_hash);
         let now = now_timestamp();
         let secondary_json = serialize_secondary_images(&game.secondary_images);
         let slug = extract_slug(&game.href);
@@ -316,7 +361,6 @@ pub fn set_category_games(
                               pastebin_link, magnetlink, tag, secondary_images, is_scraped, created_at, updated_at)
             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, 1, ?15, ?15)
             ON CONFLICT(href) DO UPDATE SET
-                url_hash = excluded.url_hash,
                 title = excluded.title,
                 img = excluded.img,
                 details = excluded.details,
@@ -332,7 +376,7 @@ pub fn set_category_games(
                 updated_at = excluded.updated_at
             "#,
             params![
-                &url_hash,
+                &requested_hash,
                 &game.href,
                 &slug,
                 &game.title,
@@ -354,7 +398,7 @@ pub fn set_category_games(
             "
             INSERT INTO game_categories (url_hash, category, position) VALUES (?1, ?2, ?3)
             ON CONFLICT (url_hash, category) DO NOTHING",
-            params![&url_hash, category, position as i64],
+            params![&stored_hash, category, position as i64],
         )?;
     }
 

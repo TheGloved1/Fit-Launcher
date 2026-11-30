@@ -1,4 +1,4 @@
-import { lazy, onCleanup } from 'solid-js';
+import { lazy, Loading, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createRouter, memoryHistory } from '@solidjs/router';
 import Topbar from './components/Topbar-01/Topbar';
@@ -41,14 +41,11 @@ function App(props: { children: number | boolean | Node | JSX.ArrayElement | (st
   onSettledAsync(async () => {
     initRouteObserver(history);
 
-    let unlistenDeepLink: (() => void) | undefined;
     try {
-      unlistenDeepLink = await registerDeepLinkHandling(history);
+      await registerDeepLinkHandling(history);
     } catch (err) {
       console.warn('Deep-link integration unavailable:', err);
     }
-    onCleanup(() => unlistenDeepLink?.());
-
     installerService.start();
 
     await handleChangelog();
@@ -185,7 +182,9 @@ function App(props: { children: number | boolean | Node | JSX.ArrayElement | (st
 
               <Topbar />
               <div class="flex-1 overflow-y-auto no-scrollbar" id="scrollElement">
-                {props.children}
+                <Loading fallback={<div class="flex h-full items-center justify-center text-muted">Loading…</div>}>
+                  {props.children}
+                </Loading>
               </div>
 
             </div>

@@ -61,7 +61,7 @@ pub fn get_singular_game_local(app: AppHandle, url: &str) -> Result<Game, Scrapi
     let conn = db::open_connection(&app)?;
     let url_hash = db::hash_url(url);
 
-    match db::get_game_by_hash(&conn, url_hash)? {
+    match db::get_game_by_hash(&conn, url_hash)?.or(db::get_game_by_href(&conn, url)?) {
         Some(game) => {
             info!(target: "fit_launcher::game_detail", url_hash, url, "local game cache hit");
             Ok(game)
@@ -114,7 +114,9 @@ pub async fn get_singular_game_info(
     }
 
     // Check if we have a valid cached version
-    if db::is_game_cache_valid(&conn, url_hash, CACHE_EXPIRY_SECS)? {
+    if db::is_game_cache_valid(&conn, url_hash, CACHE_EXPIRY_SECS)?
+        || db::is_game_cache_valid_by_href(&conn, &url, CACHE_EXPIRY_SECS)?
+    {
         info!(target: "fit_launcher::game_detail", url_hash, "game detail cache is fresh");
         return Ok(());
     }

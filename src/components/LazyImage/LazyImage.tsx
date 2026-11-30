@@ -26,11 +26,11 @@ export default function LazyImage(props: LazyImageProps) {
     const [entry, setEntry] = createSignal<IntersectionObserverEntry | null>(null);
     const [loaded, setLoaded] = createSignal(false);
     const [currentSrc, setCurrentSrc] = createSignal<string>();
-    const [currentUrl, setCurrentUrl] = createSignal<string>();
 
     let el!: HTMLDivElement;
     let abort = new AbortController();
     let unobserve: (() => void) | undefined;
+    let loadedSource: string | undefined;
 
     onSettled(() => {
         unobserve = observeVisibility(el, (e) => {
@@ -43,14 +43,13 @@ export default function LazyImage(props: LazyImageProps) {
         entry: entry(),
         loaded: loaded(),
         source: props.src,
-        currentUrl: currentUrl(),
       }),
-      ({ entry: visibleEntry, loaded: isLoaded, source, currentUrl: loadedUrl }) => {
+      ({ entry: visibleEntry, loaded: isLoaded, source }) => {
         void (async () => {
         if (!visibleEntry) return;
-        if (isLoaded && source === loadedUrl) return;
+        if (isLoaded && source === loadedSource) return;
 
-        setCurrentUrl(source);
+        loadedSource = source;
 
         abort.abort();
         abort = new AbortController();

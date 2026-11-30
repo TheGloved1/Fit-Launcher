@@ -39,6 +39,7 @@ const DownloadGameUUIDPage = () => {
     const downloadedGame = useGameDatabase(game);
 
     const currentGame = () => downloadedGame() ?? game();
+    let commentsPromptQueued = false;
 
     createRenderEffect(
         () => ({ href: gameHref(), loading: game.loading(), hasGame: Boolean(game()), error: game.error() }),
@@ -60,7 +61,8 @@ const DownloadGameUUIDPage = () => {
       () => ({ loading: allowComments.loading(), allowed: allowComments() }),
       ({ loading, allowed }) => {
         const hasSeenPopup = localStorage.getItem(COMMENTS_POPUP_SHOWN_KEY);
-        if (!loading && !allowed && !hasSeenPopup) {
+        if (!loading && !allowed && !hasSeenPopup && !commentsPromptQueued) {
+            commentsPromptQueued = true;
             queueMicrotask(() => createChoiceCheckboxPopup({
                 infoTitle: "Enable Comments",
                 infoMessage: "This involves fetching data from third party services.",
