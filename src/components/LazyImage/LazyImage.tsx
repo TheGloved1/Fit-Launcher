@@ -8,11 +8,9 @@ import {
 import type { JSX } from "@solidjs/web";
 import {
     observeVisibility,
-    priorityFromEntry,
     queueImage
 } from "../../services/imagesScheduler";
 import { pageAbortController } from "../../App";
-import { commands } from "../../bindings";
 
 interface LazyImageProps {
     src: string;
@@ -53,19 +51,12 @@ export default function LazyImage(props: LazyImageProps) {
 
         abort.abort();
         abort = new AbortController();
-        if (visibleEntry.isIntersecting) {
-            // Try to use cached version immediately if visible or else it will cause some stutters
-            const result = await commands.cachedDownloadImage(source);
-            setCurrentSrc(result.status === "ok" ? result.data : source);
-            setLoaded(true);
-            return;
-        }
+        // Only fetch images that are actually visible. The previous behavior
+        // prefetched every observed card, which created dozens of Tauri IPC
+        // calls while navigating and could stall the webview.
+        if (!visibleEntry.isIntersecting) return;
         try {
-            const priority = priorityFromEntry(visibleEntry);
-            // Do not prefetch images from the entire game list while the user
-            // is navigating. They will be requested when they approach the
-            // viewport, keeping route transitions responsive.
-            if (priority > 500) return;
+            const priority = 0;
             const mergedSignal = mergeAbortSignals(abort.signal, pageAbortController.signal);
 
             const result = await queueImage(
