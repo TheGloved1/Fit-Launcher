@@ -31,6 +31,10 @@ const queue: Task[] = [];
 // Dedup by src (important)
 const bySrc = new Map<string, Task>();
 
+export function getImageQueueStats() {
+  return { active, deduplicated: bySrc.size, queued: queue.length };
+}
+
 function sortQueue() {
   queue.sort((a, b) => a.priority - b.priority);
 }

@@ -23,6 +23,7 @@ import { load as loadStore } from '@tauri-apps/plugin-store';
 import { DM } from './api/manager/api';
 import { initRouteObserver } from './services/routeObserver';
 import { registerDeepLinkHandling } from './services/deepLink';
+import { startClientPerformanceLogging } from './services/clientPerformance';
 
 const themeManager = new ThemeManagerApi();
 
@@ -32,6 +33,7 @@ export const pageAbortController = new AbortController();
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 function App(props: { children: number | boolean | Node | JSX.ArrayElement | (string & {}) | null | undefined; }) {
   let cleanupInterval: number | undefined;
+  const stopPerformanceLogging = startClientPerformanceLogging();
   const appHistory = memoryHistory('/');
   const history = {
     ...appHistory,
@@ -90,6 +92,7 @@ function App(props: { children: number | boolean | Node | JSX.ArrayElement | (st
 
   });
   onCleanup(() => {
+    stopPerformanceLogging();
     pageAbortController.abort();
     if (cleanupInterval !== undefined) {
       clearInterval(cleanupInterval);
