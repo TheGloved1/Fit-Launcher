@@ -49,18 +49,6 @@ export default function InstallSettingsPart(props: SettingsSectionProps<Installa
                     checked={props.settings().two_gb_limit}
                     action={() => props.handleSwitchCheckChange?.("installation_settings.two_gb_limit")}
                 />
-                <LabelCheckboxSettings
-                    text="Enable installation of DirectX"
-                    typeText="It's only useful once if you have never installed fitgirl repacks"
-                    checked={props.settings().directx_install}
-                    action={() => props.handleSwitchCheckChange?.("installation_settings.directx_install")}
-                />
-                <LabelCheckboxSettings
-                    text="Enable installation of Microsoft C++"
-                    typeText="It's only useful once if you have never installed fitgirl repacks"
-                    checked={props.settings().microsoftcpp_install}
-                    action={() => props.handleSwitchCheckChange?.("installation_settings.microsoftcpp_install")}
-                />
             </PageGroup>
         </Show>
     );

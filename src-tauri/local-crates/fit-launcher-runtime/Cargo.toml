@@ -7,9 +7,12 @@ description = "Cross-platform game runtime discovery and launch preparation"
 [dependencies]
 chrono = { workspace = true }
 directories = { workspace = true }
+flate2 = { workspace = true }
+reqwest = { workspace = true, features = ["rustls-tls", "json"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 specta = { workspace = true }
+tar = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }

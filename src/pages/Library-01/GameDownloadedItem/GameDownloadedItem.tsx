@@ -50,11 +50,12 @@ export default function GameDownloadedItem(props: {
     void commands.discoverRuntimeInstallations().then(setRuntimeOptions);
   });
 
-  const configureRuntime = async (game: DownloadedGame, runtime: RuntimeKind) => {
-    const selected = runtimeOptions().find((candidate) => candidate.kind === runtime);
+  const configureRuntime = async (game: DownloadedGame, selection: string) => {
+    const [runtime, runtimePath] = selection.split("|", 2) as [RuntimeKind, string | undefined];
+    const selected = runtimeOptions().find((candidate) => candidate.executable_path === runtimePath);
     const profile = structuredClone(getLaunchProfile(game));
     profile.runtime = runtime;
-    profile.runtime_path = runtime === "Native" ? null : selected?.executable_path ?? null;
+    profile.runtime_path = runtime === "Native" ? null : selected?.executable_path ?? runtimePath ?? null;
     if (runtime === "Native") {
       profile.prefix_path = null;
     } else if (!profile.prefix_path && game.game_id) {
@@ -255,15 +256,19 @@ export default function GameDownloadedItem(props: {
                       </p>
                       <select
                         class="mt-2 w-full rounded border border-secondary-20 bg-background-30 px-2 py-1 text-xs text-muted"
-                        value={getLaunchProfile(game).runtime}
-                        onChange={(event) => configureRuntime(game, event.currentTarget.value as RuntimeKind)}
+                        value={getLaunchProfile(game).runtime === "Native"
+                          ? "Native"
+                          : `${getLaunchProfile(game).runtime}|${getLaunchProfile(game).runtime_path ?? ""}`}
+                        onChange={(event) => configureRuntime(game, event.currentTarget.value)}
                         onClick={(event) => event.stopPropagation()}
                         title="Launch runtime"
                       >
                         <option value="Native">Native Linux</option>
-                        <option value="Wine">Wine</option>
-                        <option value="Proton">Proton</option>
-                        <option value="Umu">umu</option>
+                        <For each={runtimeOptions().filter((runtime) => runtime.available)}>{(runtime) => (
+                          <option value={`${runtime.kind}|${runtime.executable_path}`}>
+                            {runtime.name}{runtime.version ? ` (${runtime.version})` : ""}
+                          </option>
+                        )}</For>
                       </select>
                       <div class="mt-2 flex flex-wrap gap-1" onClick={(event) => event.stopPropagation()}>
                         <For each={[

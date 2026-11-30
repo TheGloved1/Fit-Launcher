@@ -1,6 +1,6 @@
 import { For, Show, createSignal, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { save } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { commands, LaunchSession, LinuxToolInstallation, ManagedShortcut, RuntimeInstallation, SteamClientStatus } from "../../../../../bindings";
 import PageGroup from "../../Components/PageGroup";
 
@@ -30,6 +30,21 @@ export default function RuntimeSettings(): JSX.Element {
     setSessions(foundSessions.slice(-10).reverse());
     setSteamStatuses(foundSteamStatuses);
     setLoading(false);
+  }
+
+  async function importProton() {
+    const selected = await open({ directory: true, multiple: false });
+    if (!selected || Array.isArray(selected)) return;
+    const result = await commands.importProtonRuntime(selected);
+    setHelperMessage(result.status === "ok" ? `Imported ${result.data.name}` : result.error);
+    if (result.status === "ok") await refresh();
+  }
+
+  async function downloadProton() {
+    setHelperMessage("Downloading the latest GE-Proton release…");
+    const result = await commands.downloadLatestProton();
+    setHelperMessage(result.status === "ok" ? `Installed ${result.data.name}` : result.error);
+    if (result.status === "ok") await refresh();
   }
 
   onSettled(refresh);
@@ -77,6 +92,14 @@ export default function RuntimeSettings(): JSX.Element {
   return (
     <div class="flex flex-col gap-6">
       <PageGroup title="Linux Runtimes">
+        <div class="mb-4 flex flex-wrap gap-2">
+          <button class="rounded border border-secondary-30 px-3 py-2 text-sm text-text hover:bg-secondary-20" onClick={importProton}>
+            Import Proton folder
+          </button>
+          <button class="rounded border border-accent/40 px-3 py-2 text-sm text-accent hover:bg-accent/10" onClick={downloadProton}>
+            Download latest GE-Proton
+          </button>
+        </div>
         <Show when={!loading()} fallback={<p class="text-muted">Scanning installed runtimes…</p>}>
           <Show when={runtimes().length > 0} fallback={<p class="text-muted">No Wine, Proton, or umu runtime was detected.</p>}>
             <ul class="flex flex-col gap-2">

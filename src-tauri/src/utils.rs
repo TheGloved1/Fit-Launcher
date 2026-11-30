@@ -8,7 +8,7 @@ use std::{
     collections::HashMap,
     error::Error,
     fmt,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -407,14 +407,36 @@ pub async fn prepare_game_launch_diagnostics(game_id: String) -> Result<Vec<Stri
 #[tauri::command]
 #[specta]
 pub fn discover_runtime_installations() -> Vec<fit_launcher_runtime::RuntimeInstallation> {
-    let managed_directory =
-        fit_launcher_config::settings::commands::get_installation_settings().runtime_directory;
-    fit_launcher_runtime::discover_runtimes_with_directory(
-        managed_directory.as_deref().map(Path::new),
-    )
-    .into_iter()
-    .map(|installation| fit_launcher_runtime::validate_runtime_installation(&installation))
-    .collect()
+    let managed_directory = configured_runtime_directory();
+    fit_launcher_runtime::discover_runtimes_with_directory(Some(Path::new(&managed_directory)))
+        .into_iter()
+        .map(|installation| fit_launcher_runtime::validate_runtime_installation(&installation))
+        .collect()
+}
+
+fn configured_runtime_directory() -> PathBuf {
+    fit_launcher_config::settings::commands::get_installation_settings()
+        .runtime_directory
+        .map(PathBuf::from)
+        .unwrap_or_else(fit_launcher_runtime::default_runtime_directory)
+}
+
+#[tauri::command]
+#[specta]
+pub fn import_proton_runtime(
+    source_path: String,
+) -> Result<fit_launcher_runtime::RuntimeInstallation, String> {
+    fit_launcher_runtime::import_runtime(source_path, configured_runtime_directory())
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta]
+pub async fn download_latest_proton() -> Result<fit_launcher_runtime::RuntimeInstallation, String> {
+    let directory = configured_runtime_directory();
+    fit_launcher_runtime::download_latest_ge_proton(directory)
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

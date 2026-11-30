@@ -4,11 +4,15 @@
 //! and arguments remain structured until the final process is created.
 
 use std::collections::HashMap;
+use std::fs;
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use directories::BaseDirs;
+use flate2::read::GzDecoder;
+use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use thiserror::Error;
@@ -105,6 +109,10 @@ pub enum RuntimeError {
     AlreadyRunning(String),
     #[error("Linux helper tool is enabled but was not found on PATH: {0}")]
     ToolMissing(String),
+    #[error("runtime import failed: {0}")]
+    Import(String),
+    #[error("runtime download failed: {0}")]
+    Download(String),
 }
 
 pub struct PreparedLaunch {
@@ -693,6 +701,12 @@ pub fn discover_runtimes() -> Vec<RuntimeInstallation> {
     discover_runtimes_with_directory(None)
 }
 
+pub fn default_runtime_directory() -> PathBuf {
+    BaseDirs::new()
+        .map(|dirs| dirs.config_dir().join("fitlauncher").join("runtimes"))
+        .unwrap_or_else(|| PathBuf::from("runtimes"))
+}
+
 /// Discover system runtimes plus optional managed runtime installations.
 /// The managed directory is intentionally supplied by the caller so runtime
 /// discovery remains independent from the settings/config crate.
@@ -723,6 +737,9 @@ pub fn discover_runtimes_with_directory(
     }
 
     let mut search_roots = proton_search_roots();
+    let managed_directory = managed_directory
+        .map(Path::to_path_buf)
+        .or_else(|| Some(default_runtime_directory()));
     if let Some(directory) = managed_directory.filter(|path| path.is_dir()) {
         search_roots.push(directory.to_path_buf());
     }
@@ -759,6 +776,167 @@ pub fn discover_runtimes_with_directory(
     runtimes
 }
 
+fn copy_directory(source: &Path, destination: &Path) -> Result<(), RuntimeError> {
+    fs::create_dir_all(destination).map_err(|error| RuntimeError::Import(error.to_string()))?;
+    for entry in fs::read_dir(source).map_err(|error| RuntimeError::Import(error.to_string()))? {
+        let entry = entry.map_err(|error| RuntimeError::Import(error.to_string()))?;
+        let source_path = entry.path();
+        let destination_path = destination.join(entry.file_name());
+        if source_path.is_dir() {
+            copy_directory(&source_path, &destination_path)?;
+        } else {
+            fs::copy(&source_path, &destination_path)
+                .map_err(|error| RuntimeError::Import(error.to_string()))?;
+        }
+    }
+    Ok(())
+}
+
+pub fn import_runtime(
+    source: impl AsRef<Path>,
+    destination_root: impl AsRef<Path>,
+) -> Result<RuntimeInstallation, RuntimeError> {
+    let source = source.as_ref();
+    if !source.is_dir() {
+        return Err(RuntimeError::Import(format!(
+            "{} is not a directory",
+            source.display()
+        )));
+    }
+    let proton = source.join("proton");
+    if !proton.is_file() {
+        return Err(RuntimeError::Import(
+            "The selected folder does not contain a proton launcher".into(),
+        ));
+    }
+    let name = source
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or("Imported-Proton");
+    let destination = destination_root.as_ref().join(name);
+    if destination.exists() {
+        fs::remove_dir_all(&destination)
+            .map_err(|error| RuntimeError::Import(error.to_string()))?;
+    }
+    copy_directory(source, &destination)?;
+    Ok(validate_runtime_installation(&RuntimeInstallation {
+        id: format!("proton:{}", destination.display()),
+        kind: RuntimeKind::Proton,
+        name: name.to_string(),
+        version: runtime_version(&destination.join("proton")),
+        root_path: Some(destination.display().to_string()),
+        executable_path: destination.join("proton").display().to_string(),
+        source: "Imported".to_string(),
+        available: true,
+        validation_message: None,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubRelease {
+    tag_name: String,
+    assets: Vec<GithubAsset>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GithubAsset {
+    name: String,
+    browser_download_url: String,
+}
+
+fn find_proton_directory(root: &Path) -> Option<PathBuf> {
+    if root.join("proton").is_file() {
+        return Some(root.to_path_buf());
+    }
+    fs::read_dir(root).ok()?.flatten().find_map(|entry| {
+        let path = entry.path();
+        path.is_dir()
+            .then(|| find_proton_directory(&path))
+            .flatten()
+    })
+}
+
+pub async fn download_latest_ge_proton(
+    destination_root: impl AsRef<Path>,
+) -> Result<RuntimeInstallation, RuntimeError> {
+    let client = Client::builder()
+        .user_agent("FitLauncher/ProtonManager")
+        .build()
+        .map_err(|error| RuntimeError::Download(error.to_string()))?;
+    let release = client
+        .get("https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases/latest")
+        .send()
+        .await
+        .map_err(|error| RuntimeError::Download(error.to_string()))?
+        .error_for_status()
+        .map_err(|error| RuntimeError::Download(error.to_string()))?
+        .json::<GithubRelease>()
+        .await
+        .map_err(|error| RuntimeError::Download(error.to_string()))?;
+    let asset = release
+        .assets
+        .iter()
+        .find(|asset| asset.name.ends_with(".tar.gz"))
+        .ok_or_else(|| {
+            RuntimeError::Download("No GE-Proton tarball was found in the latest release".into())
+        })?;
+    let archive = client
+        .get(&asset.browser_download_url)
+        .send()
+        .await
+        .map_err(|error| RuntimeError::Download(error.to_string()))?
+        .error_for_status()
+        .map_err(|error| RuntimeError::Download(error.to_string()))?
+        .bytes()
+        .await
+        .map_err(|error| RuntimeError::Download(error.to_string()))?;
+
+    let destination_root = destination_root.as_ref().to_path_buf();
+    let staging = destination_root.join(format!(".download-{}", Uuid::new_v4()));
+    fs::create_dir_all(&staging).map_err(|error| RuntimeError::Download(error.to_string()))?;
+    let result = (|| {
+        let decoder = GzDecoder::new(Cursor::new(archive));
+        let mut archive = tar::Archive::new(decoder);
+        archive
+            .unpack(&staging)
+            .map_err(|error| RuntimeError::Download(error.to_string()))?;
+        let extracted = find_proton_directory(&staging).ok_or_else(|| {
+            RuntimeError::Download("Downloaded archive does not contain a proton launcher".into())
+        })?;
+        let name = release.tag_name.replace(
+            |character: char| {
+                !character.is_ascii_alphanumeric() && character != '-' && character != '.'
+            },
+            "-",
+        );
+        let destination = destination_root.join(name);
+        if destination.exists() {
+            fs::remove_dir_all(&destination)
+                .map_err(|error| RuntimeError::Download(error.to_string()))?;
+        }
+        fs::rename(&extracted, &destination)
+            .map_err(|error| RuntimeError::Download(error.to_string()))?;
+        Ok(validate_runtime_installation(&RuntimeInstallation {
+            id: format!("proton:{}", destination.display()),
+            kind: RuntimeKind::Proton,
+            name: destination
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("GE-Proton")
+                .to_string(),
+            version: runtime_version(&destination.join("proton")),
+            root_path: Some(destination.display().to_string()),
+            executable_path: destination.join("proton").display().to_string(),
+            source: "GE-Proton download".to_string(),
+            available: true,
+            validation_message: None,
+        }))
+    })();
+    let _ = fs::remove_dir_all(&staging);
+    result
+}
+
 pub fn discover_linux_tools() -> Vec<LinuxToolInstallation> {
     ["gamescope", "mangohud", "mangoapp", "gamemoderun"]
         .into_iter()
@@ -784,10 +962,23 @@ fn proton_search_roots() -> Vec<PathBuf> {
             base_dirs
                 .home_dir()
                 .join(".steam/root/compatibilitytools.d"),
+            base_dirs.home_dir().join(".steam/root/steamapps/common"),
+            base_dirs
+                .home_dir()
+                .join(".steam/steam/compatibilitytools.d"),
+            base_dirs.home_dir().join(".steam/steam/steamapps/common"),
             base_dirs
                 .home_dir()
                 .join(".local/share/Steam/compatibilitytools.d"),
-            base_dirs.home_dir().join(".steam/steam/steamapps/common"),
+            base_dirs
+                .home_dir()
+                .join(".local/share/Steam/steamapps/common"),
+            base_dirs
+                .home_dir()
+                .join(".var/app/com.valvesoftware.Steam/.local/share/Steam/compatibilitytools.d"),
+            base_dirs
+                .home_dir()
+                .join(".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common"),
         ]);
     }
     roots.push(PathBuf::from("/usr/share/steam"));

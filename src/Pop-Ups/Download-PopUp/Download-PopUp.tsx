@@ -44,8 +44,6 @@ export default function createDownloadPopup(props: DownloadPopupProps) {
       ["Automatic Cleaning", "auto_clean"],
       ["Automatic Installation", "auto_install"],
       ["Limit to 2GB RAM", "two_gb_limit"],
-      ["Install DirectX", "directx_install"],
-      ["Install Microsoft C++", "microsoftcpp_install"]
     ] as const;
 
     async function handleCheckboxChange(key: keyof InstallationSettings) {

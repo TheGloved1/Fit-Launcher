@@ -356,6 +356,14 @@ async dmSaveNow() : Promise<Result<null, string>> {
     else return { error: e  as any, status: "error" };
 }
 },
+async downloadLatestProton() : Promise<Result<RuntimeInstallation, string>> {
+    try {
+    return { data: await TAURI_INVOKE("download_latest_proton"), status: "ok" };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { error: e  as any, status: "error" };
+}
+},
 async enableSteamClientApi() : Promise<Result<null, string>> {
     try {
     return { data: await TAURI_INVOKE("enable_steam_client_api"), status: "ok" };
@@ -549,6 +557,14 @@ async importCookies(cookies: Cookies) : Promise<Result<null, string>> {
 async importCookiesFile(jsonPath: string) : Promise<Result<null, string>> {
     try {
     return { data: await TAURI_INVOKE("import_cookies_file", { jsonPath }), status: "ok" };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { error: e  as any, status: "error" };
+}
+},
+async importProtonRuntime(sourcePath: string) : Promise<Result<RuntimeInstallation, string>> {
+    try {
+    return { data: await TAURI_INVOKE("import_proton_runtime", { sourcePath }), status: "ok" };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { error: e  as any, status: "error" };
