@@ -58,16 +58,17 @@ pub fn get_discovery_games(app: AppHandle) -> Result<Vec<Game>, ScrapingError> {
 #[tauri::command]
 #[specta]
 pub fn get_singular_game_local(app: AppHandle, url: &str) -> Result<Game, ScrapingError> {
+    let started_at = Instant::now();
     let conn = db::open_connection(&app)?;
     let url_hash = db::hash_url(url);
 
     match db::get_game_by_hash(&conn, url_hash)?.or(db::get_game_by_href(&conn, url)?) {
         Some(game) => {
-            info!(target: "fit_launcher::game_detail", url_hash, url, "local game cache hit");
+            info!(target: "fit_launcher::game_detail", url_hash, url, elapsed_ms = started_at.elapsed().as_millis() as u64, "local game cache hit");
             Ok(game)
         }
         None => {
-            info!(target: "fit_launcher::game_detail", url_hash, url, "local game cache miss");
+            info!(target: "fit_launcher::game_detail", url_hash, url, elapsed_ms = started_at.elapsed().as_millis() as u64, "local game cache miss");
             Err(ScrapingError::IOError(format!(
                 "Game not found in cache: {}",
                 url
@@ -117,7 +118,7 @@ pub async fn get_singular_game_info(
     if db::is_game_cache_valid(&conn, url_hash, CACHE_EXPIRY_SECS)?
         || db::is_game_cache_valid_by_href(&conn, &url, CACHE_EXPIRY_SECS)?
     {
-        info!(target: "fit_launcher::game_detail", url_hash, "game detail cache is fresh");
+        info!(target: "fit_launcher::game_detail", url_hash, elapsed_ms = start_time.elapsed().as_millis() as u64, "game detail cache is fresh");
         return Ok(());
     }
 
@@ -149,7 +150,7 @@ pub async fn get_singular_game_info(
     .await
     .unwrap()?;
 
-    info!(target: "fit_launcher::game_detail", url_hash, title = %game.title, "game detail page parsed");
+    info!(target: "fit_launcher::game_detail", url_hash, title = %game.title, elapsed_ms = start_time.elapsed().as_millis() as u64, "game detail page parsed");
 
     // Try enhance image quality
     game.secondary_images = stream::iter(game.secondary_images.clone())
@@ -161,12 +162,7 @@ pub async fn get_singular_game_info(
     // Write to cache
     db::upsert_game(&conn, url_hash, &game)?;
 
-    info!(
-        target: "fit_launcher::game_detail",
-        "Game data cached for {} in {:#?}",
-        url_hash,
-        start_time.elapsed()
-    );
+    info!(target: "fit_launcher::game_detail", url_hash, elapsed_ms = start_time.elapsed().as_millis() as u64, "game data cached");
 
     Ok(())
 }

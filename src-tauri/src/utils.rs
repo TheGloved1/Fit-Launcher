@@ -176,6 +176,7 @@ pub async fn get_games_images(
     image_cache: State<'_, ImageCache>,
 ) -> Result<Vec<String>, CustomError> {
     let start = Instant::now();
+    info!(target: "fit_launcher::game_detail_images", game_link = %game_link, "image request started");
 
     let cache_file_path = app_handle
         .path()
@@ -189,6 +190,7 @@ pub async fn get_games_images(
 
         if let Some(image_list) = cache.get(&game_link) {
             if !image_list.is_empty() {
+                info!(target: "fit_launcher::game_detail_images", game_link = %game_link, count = image_list.len(), elapsed_ms = start.elapsed().as_millis() as u64, "image cache hit");
                 return Ok(image_list.clone());
             }
             warn!(
@@ -224,7 +226,7 @@ pub async fn get_games_images(
         });
     }
 
-    info!("Image fetch completed in {:?}", start.elapsed());
+    info!(target: "fit_launcher::game_detail_images", game_link = %game_link, count = image_srcs.len(), elapsed_ms = start.elapsed().as_millis() as u64, "image fetch completed");
     Ok(image_srcs)
 }
 
