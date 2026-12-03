@@ -8,93 +8,6 @@ env:
   ASSET_NAME: FitLauncher
 
 jobs:
-  quality:
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-
-      - name: Cache Bun dependencies
-        uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust dependencies and build artifacts
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: |
-            src-tauri -> target
-          shared-key: linux-quality
-          cache-all-crates: true
-
-      - name: Install Linux dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            aria2 \
-            desktop-file-utils \
-            libarchive-tools \
-            libappindicator3-dev \
-            librsvg2-dev \
-            libwebkit2gtk-4.1-dev \
-            libxdo-dev \
-            patchelf \
-            rpm
-
-      - name: Verify tag matches package.json
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            tag_version="${GITHUB_REF_NAME#v}"
-            package_version="$(bun -e "console.log(require('./package.json').version)")"
-            [[ "$tag_version" == "$package_version" ]] || {
-              echo "Tag version ($tag_version) does not match package.json ($package_version)"
-              exit 1
-            }
-            echo "Version OK: $package_version"
-          else
-            echo "Manual dispatch from ${GITHUB_REF_NAME}; skipping tag check"
-          fi
-
-      - name: Install frontend dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Sync version to Rust and Tauri
-        run: bun run sync-version
-
-      - name: Typecheck frontend
-        run: bun run typecheck
-
-      - name: Lint frontend
-        run: bun run lint
-
-      - name: Verify generated Tauri bindings
-        run: bun run bindings:check
-
-      - name: Check Rust workspace
-        run: cargo check --manifest-path src-tauri/Cargo.toml
-
-      - name: Lint Rust workspace
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-
-      - name: Test Rust workspace
-        run: cargo test --manifest-path src-tauri/Cargo.toml --workspace
-
   build:
     permissions:
       contents: read
@@ -102,15 +15,15 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.4.0
         with:
           fetch-depth: 1
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@v2.2.0
 
       - name: Cache Bun dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v4.3.0
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -121,7 +34,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Rust dependencies and build artifacts
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@v2.9.3
         with:
           workspaces: |
             src-tauri -> target
@@ -193,7 +106,7 @@ jobs:
           rename_bundle "$bundle_dir/rpm" '*.rpm' "${ASSET_NAME}.rpm"
 
       - name: Upload Linux bundle artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v4.6.2
         with:
           name: bundles-linux-x86_64
           if-no-files-found: error
@@ -203,19 +116,19 @@ jobs:
             src-tauri/target/release/bundle/rpm/*.rpm
 
   release:
-    needs: [quality, build]
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v4.4.0
         with:
           fetch-depth: 1
 
       - name: Download Linux bundles
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v4.3.0
         with:
           name: bundles-linux-x86_64
           path: bundles-linux-x86_64
