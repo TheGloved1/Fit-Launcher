@@ -3,20 +3,23 @@
 //! Command construction stays separate from Tauri and the frontend so paths
 //! and arguments remain structured until the final process is created.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{BufRead, BufReader, Cursor};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use directories::BaseDirs;
 use flate2::read::GzDecoder;
+use futures::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use thiserror::Error;
+use tokio::io::AsyncWriteExt;
 use tracing::{debug, warn};
 use uuid::Uuid;
 
@@ -40,6 +43,30 @@ pub struct RuntimeInstallation {
     pub source: String,
     pub available: bool,
     pub validation_message: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq, Eq)]
+pub struct ProtonRelease {
+    pub repository: String,
+    pub version: String,
+    pub date: String,
+    pub download_url: String,
+    pub archive_name: String,
+    pub release_notes_url: String,
+    pub download_size: u64,
+    pub installed: bool,
+    pub has_update: bool,
+    pub install_path: Option<String>,
+    pub managed: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProtonDownloadProgress {
+    pub repository: String,
+    pub version: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub phase: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq, Eq)]
@@ -801,6 +828,13 @@ pub fn discover_runtimes_with_directory(
     if let Some(directory) = managed_directory.filter(|path| path.is_dir()) {
         search_roots.push(directory.to_path_buf());
     }
+    // Steam commonly exposes the same install through `.steam/root`,
+    // `.steam/steam`, and `.local/share/Steam` symlinks. Canonicalize before
+    // scanning so the manager does not show the same Proton three times.
+    search_roots = search_roots
+        .into_iter()
+        .map(|root| fs::canonicalize(&root).unwrap_or(root))
+        .collect();
     search_roots.sort();
     search_roots.dedup();
 
@@ -832,9 +866,45 @@ pub fn discover_runtimes_with_directory(
                     available: true,
                     validation_message: None,
                 });
+                continue;
+            }
+
+            // Heroic-managed Wine builds use a conventional bin/wine layout
+            // rather than Proton's top-level launcher. Keep them in the same
+            // catalog so an existing Heroic installation can be reused.
+            let wine = candidate.join("bin/wine");
+            if wine.is_file() {
+                runtimes.push(RuntimeInstallation {
+                    id: format!("wine:{}", candidate.display()),
+                    kind: RuntimeKind::Wine,
+                    name: candidate
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .unwrap_or("Wine")
+                        .to_string(),
+                    version: runtime_version(&wine).or_else(|| {
+                        candidate
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .map(str::to_string)
+                    }),
+                    root_path: Some(candidate.display().to_string()),
+                    executable_path: wine.display().to_string(),
+                    source: root.display().to_string(),
+                    available: true,
+                    validation_message: None,
+                });
             }
         }
     }
+
+    let mut seen = HashSet::new();
+    runtimes.retain(|runtime| {
+        let executable = Path::new(&runtime.executable_path);
+        let executable = fs::canonicalize(executable).unwrap_or_else(|_| executable.to_path_buf());
+        let identity = format!("{:?}:{}", runtime.kind, executable.display());
+        seen.insert(identity)
+    });
 
     runtimes
 }
@@ -883,7 +953,7 @@ pub fn import_runtime(
             .map_err(|error| RuntimeError::Import(error.to_string()))?;
     }
     copy_directory(source, &destination)?;
-    Ok(validate_runtime_installation(&RuntimeInstallation {
+    let installation = validate_runtime_installation(&RuntimeInstallation {
         id: format!("proton:{}", destination.display()),
         kind: RuntimeKind::Proton,
         name: name.to_string(),
@@ -893,12 +963,22 @@ pub fn import_runtime(
         source: "Imported".to_string(),
         available: true,
         validation_message: None,
-    }))
+    });
+    if !installation.available {
+        let message = installation
+            .validation_message
+            .unwrap_or_else(|| "Imported Proton build failed validation".to_string());
+        let _ = fs::remove_dir_all(&destination);
+        return Err(RuntimeError::Import(message));
+    }
+    Ok(installation)
 }
 
 #[derive(Debug, Deserialize)]
 struct GithubRelease {
     tag_name: String,
+    published_at: String,
+    html_url: String,
     assets: Vec<GithubAsset>,
 }
 
@@ -906,6 +986,192 @@ struct GithubRelease {
 struct GithubAsset {
     name: String,
     browser_download_url: String,
+    size: u64,
+}
+
+fn select_ge_proton_asset<'a>(
+    assets: &'a [GithubAsset],
+    architecture: &str,
+) -> Option<&'a GithubAsset> {
+    let suffix = format!("-{architecture}.tar.gz");
+    assets.iter().find(|asset| asset.name.ends_with(&suffix))
+}
+
+fn select_proton_asset<'a>(
+    assets: &'a [GithubAsset],
+    repository: &str,
+    architecture: &str,
+) -> Option<&'a GithubAsset> {
+    let (suffix, fallback_suffix) = match repository {
+        "GE-Proton" => (format!("-{architecture}.tar.gz"), None),
+        "Proton-CachyOS" => {
+            let arch = if architecture == "aarch64" {
+                "arm64"
+            } else {
+                "x86_64"
+            };
+            (
+                format!("-{arch}.tar.xz"),
+                (arch == "x86_64").then(|| "-x86_64-llvm.tar.xz".to_string()),
+            )
+        }
+        _ => return None,
+    };
+    assets
+        .iter()
+        .find(|asset| asset.name.ends_with(&suffix))
+        .or_else(|| {
+            fallback_suffix
+                .as_deref()
+                .and_then(|suffix| assets.iter().find(|asset| asset.name.ends_with(suffix)))
+        })
+}
+
+fn proton_repository_url(repository: &str) -> Option<&'static str> {
+    match repository {
+        "GE-Proton" => {
+            Some("https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases")
+        }
+        "Proton-CachyOS" => Some("https://api.github.com/repos/CachyOS/proton-cachyos/releases"),
+        _ => None,
+    }
+}
+
+fn proton_release_matches(runtime: &RuntimeInstallation, repository: &str, version: &str) -> bool {
+    if runtime.kind != RuntimeKind::Proton {
+        return false;
+    }
+    let runtime_name = runtime_identity(runtime);
+    let version = version.to_ascii_lowercase();
+    match repository {
+        "GE-Proton" => {
+            runtime_name.contains(&version)
+                || version
+                    .strip_prefix("ge-proton")
+                    .is_some_and(|suffix| runtime_name.contains(&format!("proton-ge{suffix}")))
+        }
+        "Proton-CachyOS" => runtime_name.contains("cachy") && runtime_name.contains(&version),
+        _ => false,
+    }
+}
+
+fn runtime_identity(runtime: &RuntimeInstallation) -> String {
+    [
+        runtime.name.as_str(),
+        runtime.version.as_deref().unwrap_or_default(),
+        runtime.root_path.as_deref().unwrap_or_default(),
+    ]
+    .join(" ")
+    .to_ascii_lowercase()
+}
+
+fn runtime_matches_repository(runtime: &RuntimeInstallation, repository: &str) -> bool {
+    if runtime.kind != RuntimeKind::Proton {
+        return false;
+    }
+    let identity = runtime_identity(runtime);
+    match repository {
+        "GE-Proton" => identity.contains("ge-proton") || identity.contains("proton-ge"),
+        "Proton-CachyOS" => identity.contains("cachy"),
+        _ => false,
+    }
+}
+
+fn is_managed_runtime(runtime: &RuntimeInstallation, managed_directory: Option<&Path>) -> bool {
+    let Some(root_path) = runtime.root_path.as_deref() else {
+        return false;
+    };
+    let Some(managed_directory) = managed_directory else {
+        return false;
+    };
+    let root = fs::canonicalize(root_path).unwrap_or_else(|_| PathBuf::from(root_path));
+    let managed =
+        fs::canonicalize(managed_directory).unwrap_or_else(|_| managed_directory.to_path_buf());
+    root.starts_with(managed)
+}
+
+pub async fn list_proton_releases(
+    repository: &str,
+    managed_directory: Option<&Path>,
+) -> Result<Vec<ProtonRelease>, RuntimeError> {
+    let url = proton_repository_url(repository).ok_or_else(|| {
+        RuntimeError::Download(format!("Unsupported Proton repository: {repository}"))
+    })?;
+    let client = Client::builder()
+        .user_agent("FitLauncher/ProtonManager")
+        .build()
+        .map_err(|error| RuntimeError::Download(error.to_string()))?;
+    let releases = client
+        .get(format!("{url}?per_page=50"))
+        .send()
+        .await
+        .map_err(|error| RuntimeError::Download(error.to_string()))?
+        .error_for_status()
+        .map_err(|error| RuntimeError::Download(error.to_string()))?
+        .json::<Vec<GithubRelease>>()
+        .await
+        .map_err(|error| RuntimeError::Download(error.to_string()))?;
+    let architecture = std::env::consts::ARCH;
+    let installed = discover_runtimes_with_directory(managed_directory);
+    let mut result = releases
+        .into_iter()
+        .filter_map(|release| {
+            let asset = select_proton_asset(&release.assets, repository, architecture)?;
+            let installed_runtime = installed
+                .iter()
+                .find(|runtime| proton_release_matches(runtime, repository, &release.tag_name));
+            let managed = installed_runtime
+                .is_some_and(|runtime| is_managed_runtime(runtime, managed_directory));
+            Some(ProtonRelease {
+                repository: repository.to_string(),
+                version: release.tag_name,
+                date: release
+                    .published_at
+                    .split('T')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string(),
+                download_url: asset.browser_download_url.clone(),
+                archive_name: asset.name.clone(),
+                release_notes_url: release.html_url,
+                download_size: asset.size,
+                installed: installed_runtime.is_some_and(|runtime| runtime.available),
+                has_update: false,
+                install_path: installed_runtime.and_then(|runtime| runtime.root_path.clone()),
+                managed,
+            })
+        })
+        .collect::<Vec<_>>();
+
+    // Keep locally discovered Steam/system builds visible even when their
+    // names do not correspond to a current GitHub release. This mirrors
+    // Heroic's behavior of retaining installed entries across refreshes.
+    for runtime in installed
+        .iter()
+        .filter(|runtime| runtime.available && runtime_matches_repository(runtime, repository))
+    {
+        let already_listed = result
+            .iter()
+            .any(|release| release.install_path.as_deref() == runtime.root_path.as_deref());
+        if already_listed {
+            continue;
+        }
+        result.push(ProtonRelease {
+            repository: repository.to_string(),
+            version: runtime.name.clone(),
+            date: "Installed".to_string(),
+            download_url: String::new(),
+            archive_name: String::new(),
+            release_notes_url: String::new(),
+            download_size: 0,
+            installed: true,
+            has_update: false,
+            install_path: runtime.root_path.clone(),
+            managed: is_managed_runtime(runtime, managed_directory),
+        });
+    }
+
+    Ok(result)
 }
 
 fn find_proton_directory(root: &Path) -> Option<PathBuf> {
@@ -937,67 +1203,258 @@ pub async fn download_latest_ge_proton(
         .json::<GithubRelease>()
         .await
         .map_err(|error| RuntimeError::Download(error.to_string()))?;
-    let asset = release
-        .assets
-        .iter()
-        .find(|asset| asset.name.ends_with(".tar.gz"))
-        .ok_or_else(|| {
-            RuntimeError::Download("No GE-Proton tarball was found in the latest release".into())
-        })?;
-    let archive = client
-        .get(&asset.browser_download_url)
+    let architecture = std::env::consts::ARCH;
+    let asset = select_ge_proton_asset(&release.assets, architecture).ok_or_else(|| {
+        RuntimeError::Download(format!(
+            "No GE-Proton {architecture} tarball was found in the latest release"
+        ))
+    })?;
+    download_proton_release(
+        destination_root,
+        "GE-Proton",
+        &release.tag_name,
+        &asset.browser_download_url,
+        &asset.name,
+    )
+    .await
+}
+
+pub async fn download_proton_release(
+    destination_root: impl AsRef<Path>,
+    repository: &str,
+    release_tag: &str,
+    download_url: &str,
+    archive_name: &str,
+) -> Result<RuntimeInstallation, RuntimeError> {
+    download_proton_release_with_progress(
+        destination_root,
+        repository,
+        release_tag,
+        download_url,
+        archive_name,
+        |_| {},
+        || false,
+    )
+    .await
+}
+
+pub async fn download_proton_release_with_progress(
+    destination_root: impl AsRef<Path>,
+    repository: &str,
+    release_tag: &str,
+    download_url: &str,
+    archive_name: &str,
+    mut progress: impl FnMut(ProtonDownloadProgress) + Send + 'static,
+    should_cancel: impl Fn() -> bool + Send + Sync + 'static,
+) -> Result<RuntimeInstallation, RuntimeError> {
+    let expected_host = match repository {
+        "GE-Proton" => "https://github.com/GloriousEggroll/",
+        "Proton-CachyOS" => "https://github.com/CachyOS/",
+        _ => {
+            return Err(RuntimeError::Download(format!(
+                "Unsupported Proton repository: {repository}"
+            )));
+        }
+    };
+    let archive_name = Path::new(archive_name)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| *name == archive_name)
+        .ok_or_else(|| RuntimeError::Download("The Proton archive name is invalid".into()))?;
+    if !download_url.starts_with(expected_host)
+        || !(archive_name.ends_with(".tar.gz") || archive_name.ends_with(".tar.xz"))
+    {
+        return Err(RuntimeError::Download(
+            "The Proton release download URL is not trusted or has an unsupported archive format"
+                .into(),
+        ));
+    }
+    let client = Client::builder()
+        .user_agent("FitLauncher/ProtonManager")
+        .build()
+        .map_err(|error| RuntimeError::Download(error.to_string()))?;
+    let response = client
+        .get(download_url)
         .send()
         .await
         .map_err(|error| RuntimeError::Download(error.to_string()))?
         .error_for_status()
-        .map_err(|error| RuntimeError::Download(error.to_string()))?
-        .bytes()
-        .await
         .map_err(|error| RuntimeError::Download(error.to_string()))?;
 
     let destination_root = destination_root.as_ref().to_path_buf();
     let staging = destination_root.join(format!(".download-{}", Uuid::new_v4()));
     fs::create_dir_all(&staging).map_err(|error| RuntimeError::Download(error.to_string()))?;
-    let result = (|| {
-        let decoder = GzDecoder::new(Cursor::new(archive));
+    let archive_path = staging.join(archive_name);
+    let architecture = std::env::consts::ARCH;
+    let total_bytes = response.content_length();
+    let mut response_stream = response.bytes_stream();
+    let download_result = async {
+        let mut archive_file = tokio::fs::File::create(&archive_path)
+            .await
+            .map_err(|error| RuntimeError::Download(error.to_string()))?;
+        let mut downloaded_bytes = 0;
+        let mut last_report = Instant::now();
+        progress(ProtonDownloadProgress {
+            repository: repository.to_string(),
+            version: release_tag.to_string(),
+            downloaded_bytes,
+            total_bytes,
+            phase: "downloading".to_string(),
+        });
+        while let Some(chunk) = response_stream.next().await {
+            let chunk = chunk.map_err(|error| RuntimeError::Download(error.to_string()))?;
+            if should_cancel() {
+                return Err(RuntimeError::Download("Proton download cancelled".into()));
+            }
+            downloaded_bytes = downloaded_bytes.saturating_add(chunk.len() as u64);
+            archive_file
+                .write_all(&chunk)
+                .await
+                .map_err(|error| RuntimeError::Download(error.to_string()))?;
+            let complete = total_bytes.is_some_and(|total| downloaded_bytes >= total);
+            if complete
+                || downloaded_bytes >= 1_048_576
+                    && last_report.elapsed() >= Duration::from_millis(250)
+            {
+                progress(ProtonDownloadProgress {
+                    repository: repository.to_string(),
+                    version: release_tag.to_string(),
+                    downloaded_bytes,
+                    total_bytes,
+                    phase: "downloading".to_string(),
+                });
+                last_report = Instant::now();
+            }
+        }
+        archive_file
+            .flush()
+            .await
+            .map_err(|error| RuntimeError::Download(error.to_string()))?;
+        Ok::<(), RuntimeError>(())
+    }
+    .await;
+    if let Err(error) = download_result {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(error);
+    }
+
+    if should_cancel() {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(RuntimeError::Download("Proton download cancelled".into()));
+    }
+
+    let release_tag = release_tag.to_string();
+    let repository = repository.to_string();
+    let extraction_staging = staging.clone();
+    let extraction_archive = archive_path.clone();
+    let extraction_destination = destination_root.clone();
+    let archive_name = archive_name.to_string();
+    progress(ProtonDownloadProgress {
+        repository: repository.to_string(),
+        version: release_tag.to_string(),
+        downloaded_bytes: total_bytes.unwrap_or_default(),
+        total_bytes,
+        phase: "extracting".to_string(),
+    });
+    let extraction_release_tag = release_tag.clone();
+    let extraction_repository = repository.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        install_ge_proton_archive(
+            &extraction_archive,
+            &extraction_staging,
+            &extraction_destination,
+            &extraction_release_tag,
+            architecture,
+            &extraction_repository,
+            &archive_name,
+        )
+    })
+    .await
+    .map_err(|error| RuntimeError::Download(format!("Proton extraction task failed: {error}")))?;
+    let _ = fs::remove_dir_all(&staging);
+    if result.is_ok() {
+        progress(ProtonDownloadProgress {
+            repository: repository.to_string(),
+            version: release_tag.to_string(),
+            downloaded_bytes: total_bytes.unwrap_or_default(),
+            total_bytes,
+            phase: "complete".to_string(),
+        });
+    }
+    result
+}
+
+fn install_ge_proton_archive(
+    archive_path: &Path,
+    staging: &Path,
+    destination_root: &Path,
+    release_tag: &str,
+    architecture: &str,
+    repository: &str,
+    archive_name: &str,
+) -> Result<RuntimeInstallation, RuntimeError> {
+    if archive_name.ends_with(".tar.xz") {
+        let status = Command::new("tar")
+            .args(["-xJf"])
+            .arg(archive_path)
+            .args(["-C"])
+            .arg(staging)
+            .status()
+            .map_err(|error| RuntimeError::Download(error.to_string()))?;
+        if !status.success() {
+            return Err(RuntimeError::Download(format!(
+                "tar failed to extract {} with status {status}",
+                archive_path.display()
+            )));
+        }
+    } else {
+        let archive_file = fs::File::open(archive_path)
+            .map_err(|error| RuntimeError::Download(error.to_string()))?;
+        let decoder = GzDecoder::new(archive_file);
         let mut archive = tar::Archive::new(decoder);
         archive
-            .unpack(&staging)
+            .unpack(staging)
             .map_err(|error| RuntimeError::Download(error.to_string()))?;
-        let extracted = find_proton_directory(&staging).ok_or_else(|| {
-            RuntimeError::Download("Downloaded archive does not contain a proton launcher".into())
-        })?;
-        let name = release.tag_name.replace(
-            |character: char| {
-                !character.is_ascii_alphanumeric() && character != '-' && character != '.'
-            },
-            "-",
-        );
-        let destination = destination_root.join(name);
-        if destination.exists() {
-            fs::remove_dir_all(&destination)
-                .map_err(|error| RuntimeError::Download(error.to_string()))?;
-        }
-        fs::rename(&extracted, &destination)
+    }
+    let extracted = find_proton_directory(staging).ok_or_else(|| {
+        RuntimeError::Download("Downloaded archive does not contain a proton launcher".into())
+    })?;
+    let name = release_tag.replace(
+        |character: char| {
+            !character.is_ascii_alphanumeric() && character != '-' && character != '.'
+        },
+        "-",
+    );
+    let destination = destination_root.join(name);
+    if destination.exists() {
+        fs::remove_dir_all(&destination)
             .map_err(|error| RuntimeError::Download(error.to_string()))?;
-        Ok(validate_runtime_installation(&RuntimeInstallation {
-            id: format!("proton:{}", destination.display()),
-            kind: RuntimeKind::Proton,
-            name: destination
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("GE-Proton")
-                .to_string(),
-            version: runtime_version(&destination.join("proton")),
-            root_path: Some(destination.display().to_string()),
-            executable_path: destination.join("proton").display().to_string(),
-            source: "GE-Proton download".to_string(),
-            available: true,
-            validation_message: None,
-        }))
-    })();
-    let _ = fs::remove_dir_all(&staging);
-    result
+    }
+    fs::rename(&extracted, &destination)
+        .map_err(|error| RuntimeError::Download(error.to_string()))?;
+    let installation = validate_runtime_installation(&RuntimeInstallation {
+        id: format!("proton:{}", destination.display()),
+        kind: RuntimeKind::Proton,
+        name: destination
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("GE-Proton")
+            .to_string(),
+        version: runtime_version(&destination.join("proton")),
+        root_path: Some(destination.display().to_string()),
+        executable_path: destination.join("proton").display().to_string(),
+        source: format!("{repository} {architecture} download"),
+        available: true,
+        validation_message: None,
+    });
+    if !installation.available {
+        let message = installation
+            .validation_message
+            .unwrap_or_else(|| "Downloaded Proton build failed validation".to_string());
+        let _ = fs::remove_dir_all(&destination);
+        return Err(RuntimeError::Download(message));
+    }
+    Ok(installation)
 }
 
 pub fn discover_linux_tools() -> Vec<LinuxToolInstallation> {
@@ -1021,31 +1478,79 @@ pub fn discover_linux_tools() -> Vec<LinuxToolInstallation> {
 fn proton_search_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Some(base_dirs) = BaseDirs::new() {
+        let home = base_dirs.home_dir();
+        let steam_roots = [
+            home.join(".steam/root"),
+            home.join(".steam/steam"),
+            home.join(".steam/debian-installation"),
+            home.join(".local/share/Steam"),
+            home.join(".local/share/steam"),
+            home.join(".var/app/com.valvesoftware.Steam/.local/share/Steam"),
+            home.join(".var/app/com.valvesoftware.Steam/data/Steam"),
+        ];
+        for steam_root in steam_roots {
+            roots.push(steam_root.join("compatibilitytools.d"));
+            roots.push(steam_root.join("steamapps/common"));
+            roots.extend(
+                steam_library_roots(&steam_root)
+                    .into_iter()
+                    .flat_map(|library| {
+                        [
+                            library.join("compatibilitytools.d"),
+                            library.join("steamapps/common"),
+                        ]
+                    }),
+            );
+        }
+
+        // Native and Flatpak Heroic installations keep downloaded
+        // compatibility tools below these config roots. Older releases used
+        // both `wine` and `proton` directory names.
         roots.extend([
-            base_dirs
-                .home_dir()
-                .join(".steam/root/compatibilitytools.d"),
-            base_dirs.home_dir().join(".steam/root/steamapps/common"),
-            base_dirs
-                .home_dir()
-                .join(".steam/steam/compatibilitytools.d"),
-            base_dirs.home_dir().join(".steam/steam/steamapps/common"),
-            base_dirs
-                .home_dir()
-                .join(".local/share/Steam/compatibilitytools.d"),
-            base_dirs
-                .home_dir()
-                .join(".local/share/Steam/steamapps/common"),
-            base_dirs
-                .home_dir()
-                .join(".var/app/com.valvesoftware.Steam/.local/share/Steam/compatibilitytools.d"),
-            base_dirs
-                .home_dir()
-                .join(".var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common"),
+            home.join(".config/heroic/tools/wine"),
+            home.join(".config/heroic/tools/proton"),
+            home.join(".var/app/com.heroicgameslauncher.hgl/config/heroic/tools/wine"),
+            home.join(".var/app/com.heroicgameslauncher.hgl/config/heroic/tools/proton"),
         ]);
     }
-    roots.push(PathBuf::from("/usr/share/steam"));
+    for steam_root in [
+        PathBuf::from("/usr/share/steam"),
+        PathBuf::from("/usr/lib/steam"),
+        PathBuf::from("/usr/local/share/steam"),
+        PathBuf::from("/opt/steam"),
+    ] {
+        roots.push(steam_root.join("compatibilitytools.d"));
+        roots.push(steam_root.join("steamapps/common"));
+    }
     roots
+}
+
+fn steam_library_roots(steam_root: &Path) -> Vec<PathBuf> {
+    let manifest_paths = [
+        steam_root.join("steamapps/libraryfolders.vdf"),
+        steam_root.join("config/libraryfolders.vdf"),
+    ];
+    let mut libraries = Vec::new();
+    for manifest in manifest_paths {
+        let Ok(contents) = fs::read_to_string(manifest) else {
+            continue;
+        };
+        for line in contents.lines() {
+            if !line.contains("\"path\"") {
+                continue;
+            }
+            let Some(path) = line.split('"').nth(3) else {
+                continue;
+            };
+            let path = PathBuf::from(path);
+            if path.is_dir() {
+                libraries.push(path);
+            }
+        }
+    }
+    libraries.sort();
+    libraries.dedup();
+    libraries
 }
 
 fn steam_install_path_for_runtime(runtime: &Path) -> PathBuf {
@@ -1132,14 +1637,13 @@ fn validate_proton_installation(installation: &RuntimeInstallation) -> (bool, Op
             Some("Proton launcher path is not absolute".to_string()),
         );
     }
-    if !executable
-        .parent()
-        .is_some_and(|root| root.join("toolmanifest.vdf").is_file())
-        && installation.source != "PATH"
-    {
+    let has_runtime_metadata = executable.parent().is_some_and(|root| {
+        root.join("toolmanifest.vdf").is_file() || root.join("compatibilitytool.vdf").is_file()
+    });
+    if !has_runtime_metadata && installation.source != "PATH" {
         return (
             false,
-            Some("Proton runtime metadata (toolmanifest.vdf) is missing".to_string()),
+            Some("Proton runtime metadata is missing".to_string()),
         );
     }
     (true, Some("Proton runtime is ready".to_string()))
@@ -1158,7 +1662,19 @@ fn runtime_version(path: &Path) -> Option<String> {
 fn first_version_line(text: &str) -> Option<String> {
     text.lines()
         .map(str::trim)
-        .find(|line| !line.is_empty())
+        .find(|line| {
+            if line.is_empty() {
+                return false;
+            }
+            let normalized = line.to_ascii_lowercase();
+            // Proton's --version entry point initializes ProtonFixes and can
+            // emit diagnostics instead of a version when no game prefix is
+            // present. Those diagnostics must not become the displayed
+            // runtime version.
+            !normalized.starts_with("protonfixes[")
+                && !normalized.starts_with("proton: no compat data path")
+                && !normalized.contains("skipping fix execution")
+        })
         .map(str::to_string)
 }
 
@@ -1274,6 +1790,37 @@ mod tests {
     }
 
     #[test]
+    fn steam_compatibility_tool_metadata_marks_proton_ready() {
+        let root = std::env::temp_dir().join(format!(
+            "fit-launcher-compatibility-tool-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("create compatibility tool root");
+        let proton = root.join("proton");
+        std::fs::write(&proton, b"#!/bin/sh\n").expect("create proton marker");
+        std::fs::write(
+            root.join("compatibilitytool.vdf"),
+            b"\"compatibilitytools\" {}",
+        )
+        .expect("create metadata");
+
+        let installation = RuntimeInstallation {
+            id: "test-proton".into(),
+            kind: RuntimeKind::Proton,
+            name: "Test Proton".into(),
+            version: None,
+            root_path: Some(root.display().to_string()),
+            executable_path: proton.display().to_string(),
+            source: root.display().to_string(),
+            available: true,
+            validation_message: None,
+        };
+        assert!(validate_runtime_installation(&installation).available);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn proton_launch_uses_umu_or_the_run_subcommand() {
         let root = std::env::temp_dir().join(format!(
             "fit-launcher-proton-command-{}",
@@ -1342,6 +1889,43 @@ mod tests {
         assert_eq!(
             first_version_line(" \nWine 11.22\nadditional details\n"),
             Some("Wine 11.22".to_string())
+        );
+    }
+
+    #[test]
+    fn runtime_version_ignores_proton_startup_diagnostics() {
+        assert_eq!(
+            first_version_line(
+                "ProtonFixes[123] WARN: Skipping fix execution. Execution conditions are not satisfied.\nProton: No compat data path?\n"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn ge_proton_download_selects_the_host_architecture() {
+        let assets = vec![
+            GithubAsset {
+                name: "GE-Proton11-15-aarch64.tar.gz".into(),
+                browser_download_url: "aarch64".into(),
+                size: 0,
+            },
+            GithubAsset {
+                name: "GE-Proton11-15-x86_64.tar.gz".into(),
+                browser_download_url: "x86_64".into(),
+                size: 0,
+            },
+        ];
+
+        assert_eq!(
+            select_ge_proton_asset(&assets, "x86_64")
+                .map(|asset| asset.browser_download_url.as_str()),
+            Some("x86_64")
+        );
+        assert_eq!(
+            select_ge_proton_asset(&assets, "aarch64")
+                .map(|asset| asset.browser_download_url.as_str()),
+            Some("aarch64")
         );
     }
 }

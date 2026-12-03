@@ -14,7 +14,7 @@ use crate::client::dns::FitLauncherDnsConfig;
 use super::creation::GamehubSettings;
 use super::creation::InstallationSettings;
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn get_installation_settings() -> InstallationSettings {
     let base_dirs = BaseDirs::new()
@@ -41,7 +41,7 @@ pub fn get_installation_settings() -> InstallationSettings {
     serde_json::from_str::<InstallationSettings>(&file_content).unwrap_or_default()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn get_gamehub_settings() -> GamehubSettings {
     let base_dirs = BaseDirs::new()
@@ -68,7 +68,7 @@ pub fn get_gamehub_settings() -> GamehubSettings {
     serde_json::from_str::<GamehubSettings>(&file_content).unwrap_or_default()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn get_dns_settings() -> FitLauncherDnsConfig {
     let base_dirs = BaseDirs::new()
@@ -95,7 +95,7 @@ pub fn get_dns_settings() -> FitLauncherDnsConfig {
     serde_json::from_str::<FitLauncherDnsConfig>(&file_content).unwrap_or_default()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn get_installation_settings_path() -> PathBuf {
     let base_dirs = BaseDirs::new()
@@ -111,7 +111,7 @@ pub fn get_installation_settings_path() -> PathBuf {
         .join("installation.json")
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn get_gamehub_settings_path() -> PathBuf {
     let base_dirs = BaseDirs::new()
@@ -127,7 +127,7 @@ pub fn get_gamehub_settings_path() -> PathBuf {
         .join("gamehub.json")
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn get_dns_settings_path() -> PathBuf {
     let base_dirs = BaseDirs::new()
@@ -143,7 +143,7 @@ pub fn get_dns_settings_path() -> PathBuf {
         .join("dns.json")
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn change_installation_settings(
     settings: InstallationSettings,
@@ -167,7 +167,7 @@ pub fn change_installation_settings(
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn change_gamehub_settings(
     settings: GamehubSettings,
@@ -191,7 +191,7 @@ pub fn change_gamehub_settings(
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn change_dns_settings(
     settings: FitLauncherDnsConfig,
@@ -215,7 +215,7 @@ pub fn change_dns_settings(
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn reset_installation_settings() -> Result<(), SettingsConfigurationError> {
     let base_dirs = BaseDirs::new().ok_or_else(|| SettingsConfigurationError {
@@ -237,7 +237,7 @@ pub fn reset_installation_settings() -> Result<(), SettingsConfigurationError> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn reset_gamehub_settings() -> Result<(), SettingsConfigurationError> {
     let base_dirs = BaseDirs::new().ok_or_else(|| SettingsConfigurationError {
@@ -258,7 +258,7 @@ pub fn reset_gamehub_settings() -> Result<(), SettingsConfigurationError> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn reset_dns_settings() -> Result<(), SettingsConfigurationError> {
     let base_dirs = BaseDirs::new().ok_or_else(|| SettingsConfigurationError {
@@ -391,7 +391,7 @@ pub async fn import_cookies(cookies: Cookies) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn open_logs_directory() -> Result<(), String> {
     let path = directories::BaseDirs::new()
@@ -422,7 +422,7 @@ fn logs_opener() -> &'static str {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn read_recent_log() -> Result<String, String> {
     let logs_dir = BaseDirs::new()

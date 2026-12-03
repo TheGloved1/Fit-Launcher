@@ -11,6 +11,7 @@ import {
     queueImage
 } from "../../services/imagesScheduler";
 import { pageAbortController } from "../../App";
+import { logDebug } from "../../helpers/debug";
 
 interface LazyImageProps {
     src: string;
@@ -29,6 +30,12 @@ export default function LazyImage(props: LazyImageProps) {
     let abort = new AbortController();
     let unobserve: (() => void) | undefined;
     let loadedSource: string | undefined;
+    let sourceAssignedAt = 0;
+
+    const assignSource = (source: string) => {
+        sourceAssignedAt = performance.now();
+        setCurrentSrc(source);
+    };
 
     onSettled(() => {
         unobserve = observeVisibility(el, (e) => {
@@ -50,35 +57,40 @@ export default function LazyImage(props: LazyImageProps) {
         loadedSource = source;
 
         abort.abort();
-        abort = new AbortController();
+        const requestController = new AbortController();
+        abort = requestController;
         // Only fetch images that are actually visible. The previous behavior
         // prefetched every observed card, which created dozens of Tauri IPC
         // calls while navigating and could stall the webview.
         if (!visibleEntry.isIntersecting) return;
         try {
             const priority = 0;
-            const mergedSignal = mergeAbortSignals(abort.signal, pageAbortController.signal);
+            const mergedSignal = mergeAbortSignals(requestController.signal, pageAbortController.signal);
+            try {
+                const result = await queueImage(
+                    source,
+                    priority,
+                    mergedSignal.signal,
+                );
 
-            const result = await queueImage(
-                source,
-                priority,
-                mergedSignal.signal,
-            );
-            mergedSignal.cleanup();
+                // Check the controller captured for this request. The shared
+                // `abort` variable may already point at a newer image.
+                if (requestController.signal.aborted) return;
 
-            if (abort.signal.aborted) return;
-
-            if (result.status === "ok") {
-                setCurrentSrc(result.data);
-            } else {
-                setCurrentSrc(source);
+                if (result.status === "ok") {
+                    assignSource(result.data);
+                } else {
+                    assignSource(source);
+                }
+            } finally {
+                mergedSignal.cleanup();
             }
         } catch (err) {
             if (err instanceof DOMException && err.name === "AbortError") {
                 return;
             }
-            if (!abort.signal.aborted) {
-                setCurrentSrc(source);
+            if (!requestController.signal.aborted) {
+                assignSource(source);
             }
             console.error("Error setting src: ", err)
         }
@@ -109,7 +121,37 @@ export default function LazyImage(props: LazyImageProps) {
                     src={currentSrc()!}
                     alt={props.alt ?? ""}
                     class={`w-full h-full ${objectFitClass()}`}
-                    onLoad={() => setLoaded(true)}
+                    onLoad={(event) => {
+                        setLoaded(true);
+                        const image = event.currentTarget;
+                        const assignedAt = sourceAssignedAt;
+                        const dataUriChars = image.currentSrc.startsWith("data:")
+                            ? image.currentSrc.length
+                            : 0;
+                        const naturalHeight = image.naturalHeight;
+                        const naturalWidth = image.naturalWidth;
+                        const decodeStartedAt = performance.now();
+
+                        void image.decode().catch(() => undefined).then(() => {
+                            const decodeMs = Math.round(performance.now() - decodeStartedAt);
+                            const loadMs = assignedAt > 0
+                                ? Math.round(performance.now() - assignedAt)
+                                : undefined;
+                            if (
+                                decodeMs >= 50
+                                || dataUriChars >= 1_000_000
+                                || naturalHeight * naturalWidth >= 2_000_000
+                            ) {
+                                logDebug("lazy-image", "large or slow image decoded", {
+                                    dataUriChars,
+                                    decodeMs,
+                                    loadMs,
+                                    naturalHeight,
+                                    naturalWidth,
+                                });
+                            }
+                        });
+                    }}
                     onError={() => setLoaded(true)}
                     decoding="async"
                 />

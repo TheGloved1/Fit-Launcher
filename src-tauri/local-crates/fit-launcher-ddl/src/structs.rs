@@ -4,7 +4,10 @@ use specta::Type;
 use std::sync::LazyLock;
 
 pub static FUCKINGFAST_DDL_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"window\.open\(\"(https://fuckingfast.co/dl/[^"]*)\"\)"#).unwrap()
+    // FuckingFast has used window.open, href, and relative /dl/ links over
+    // time. Match the generated endpoint itself instead of depending on one
+    // particular JavaScript wrapper.
+    Regex::new(r#"(?i)(https://(?:dl\.)?fuckingfast\.co/dl/[^\s\"'<>]+|/dl/[^\s\"'<>]+)"#).unwrap()
 });
 pub static FUCKINGFAST_SIZE_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"Size:\s*([0-9\.]+)\s*([KMGTP]?B)"#).unwrap());

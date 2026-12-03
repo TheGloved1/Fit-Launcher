@@ -17,6 +17,8 @@ fn normalize(statuses: &[aria2_ws::response::Status]) -> Vec<FileStatus> {
             upload_speed: s.upload_speed,
             files: s.files.clone(),
             info_hash: s.info_hash.clone(),
+            error_code: s.error_code.clone(),
+            error_message: s.error_message.clone(),
         })
         .collect()
 }

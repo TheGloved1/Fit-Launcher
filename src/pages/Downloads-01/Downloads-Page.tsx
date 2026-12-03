@@ -9,6 +9,7 @@ import { DM } from "../../api/manager/api";
 import { AggregatedStatus, DownloadSource } from "../../bindings";
 import { DownloadsStore } from "../../stores/download";
 import { GlobalStatsStore } from "../../stores/globalStats";
+import { confirm } from "@tauri-apps/plugin-dialog";
 
 type FilterType = DownloadSource | "All" | "Active";
 
@@ -17,6 +18,13 @@ const DownloadPage: Component = () => {
     const [activeFilter, setActiveFilter] = createSignal<FilterType>("All");
     const { jobs } = DownloadsStore;
 
+    // aria2's numActive counts individual GIDs/files. The downloads page is
+    // job-oriented, so use the manager's aggregated job state for the count
+    // shown to users. A single game can legitimately have several active
+    // aria2 transfers underneath one job.
+    const activeTransferCount = createMemo(() =>
+        jobs().filter((job) => job.state === "active" || job.state === "installing").length
+    );
 
     // onMount(() => {
     //     setJobs(DM.getAll());
@@ -29,12 +37,7 @@ const DownloadPage: Component = () => {
             if (f === "All") return true;
             if (f === "Torrent") return job.source === "Torrent";
             if (f === "Ddl") return job.source === "Ddl";
-            if (f === "Active") {
-                if (job.state === "active" || job.state === "installing") return true;
-                if (job.status) {
-                    return
-                }
-            }
+            if (f === "Active") return job.state === "active" || job.state === "installing";
             return true;
         });
     });
@@ -57,8 +60,17 @@ const DownloadPage: Component = () => {
 
 
     async function deleteAllDownloads() {
+        const deleteFiles = await confirm(
+            "Remove all download records? Choose Delete files to also remove downloaded files.",
+            {
+                title: "Remove all downloads",
+                kind: "warning",
+                okLabel: "Delete files",
+                cancelLabel: "Keep files",
+            },
+        );
         for (const job of jobs()) {
-            await DM.remove(job.id);
+            await DM.remove(job.id, deleteFiles);
         }
     }
 
@@ -108,7 +120,7 @@ const DownloadPage: Component = () => {
                         >
                             <Zap class="w-5 h-5 text-amber-400 group-hover:animate-pulse" />
                             <span>Active</span>
-                            <span class="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold">{GlobalStatsStore.stats()?.numActive}</span>
+                            <span class="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold">{activeTransferCount()}</span>
                         </button>
 
                         <button
@@ -149,7 +161,7 @@ const DownloadPage: Component = () => {
                         </div>
                         <div class="flex flex-col">
                             <span class="text-xs uppercase tracking-wider text-muted/80">Active Transfers</span>
-                            <span class="font-bold text-lg">{GlobalStatsStore.stats()?.numActive}</span>
+                            <span class="font-bold text-lg">{activeTransferCount()}</span>
                         </div>
                     </div>
                 </div>

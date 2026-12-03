@@ -13,6 +13,17 @@ pub struct InstallationSettings {
     pub auto_add_to_steam: bool,
     #[serde(default)]
     pub runtime_directory: Option<String>,
+    /// Optional root directory for installed games. Setup installers receive
+    /// a per-game subdirectory under this root.
+    #[serde(default)]
+    pub game_install_directory: Option<String>,
+    /// Runtime kind used for new game installs and launches when no per-game
+    /// runtime override exists.
+    #[serde(default)]
+    pub default_runtime: Option<String>,
+    /// Executable path for `default_runtime`.
+    #[serde(default)]
+    pub default_runtime_path: Option<String>,
 }
 
 impl Default for InstallationSettings {
@@ -23,6 +34,9 @@ impl Default for InstallationSettings {
             two_gb_limit: true,
             auto_add_to_steam: false,
             runtime_directory: None,
+            game_install_directory: None,
+            default_runtime: None,
+            default_runtime_path: None,
         }
     }
 }

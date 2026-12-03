@@ -7,10 +7,10 @@ use specta::{Type, specta};
 use std::{
     collections::HashMap,
     error::Error,
-    fmt,
+    fmt, fs,
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex as StdMutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     time::Instant,
@@ -26,10 +26,23 @@ use fit_launcher_scraping::db;
 // Define a shared boolean flag
 static STOP_FLAG: AtomicBool = AtomicBool::new(false);
 
+// Proton downloads are cancellable from the Heroic-style action button. Keep
+// the flags in a small process-local registry instead of trying to cancel a
+// Tauri invoke from JavaScript (which cannot stop an already-running command).
+static PROTON_DOWNLOADS: OnceLock<StdMutex<HashMap<String, Arc<AtomicBool>>>> = OnceLock::new();
+
+fn proton_downloads() -> &'static StdMutex<HashMap<String, Arc<AtomicBool>>> {
+    PROTON_DOWNLOADS.get_or_init(|| StdMutex::new(HashMap::new()))
+}
+
+fn proton_download_key(repository: &str, release_tag: &str) -> String {
+    format!("{repository}:{release_tag}")
+}
+
 /// Forward important frontend diagnostics into the same per-session log as
 /// backend tracing. Browser console output is not available in AppImages, so
 /// page-load failures must be observable from the app log itself.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn log_frontend_event(level: String, message: String) -> Result<(), String> {
     match level.as_str() {
@@ -52,6 +65,15 @@ pub struct GameImageReadyPayload {
     pub image_url: String,
     pub index: usize,
     pub total: usize,
+}
+
+#[derive(Clone, Serialize, Type)]
+pub struct ProtonDownloadProgressPayload {
+    pub repository: String,
+    pub version: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
+    pub phase: String,
 }
 
 /// Helper function.
@@ -184,20 +206,26 @@ pub async fn get_games_images(
         .unwrap_or_default()
         .join("game_images_cache.json");
 
-    {
+    // Do not hold the shared cache mutex across file I/O. Detail navigation
+    // should not queue behind another image request reading the JSON cache.
+    let loaded_cache = load_cache_from_file(&cache_file_path).await?;
+    let cached_images = {
         let mut cache = image_cache.lock().await;
-        merge_cache_from_file(&cache_file_path, &mut cache).await?;
-
-        if let Some(image_list) = cache.get(&game_link) {
-            if !image_list.is_empty() {
-                info!(target: "fit_launcher::game_detail_images", game_link = %game_link, count = image_list.len(), elapsed_ms = start.elapsed().as_millis() as u64, "image cache hit");
-                return Ok(image_list.clone());
-            }
-            warn!(
-                "Cached list for '{}' is empty. Fetching anew...",
-                &game_link
-            );
+        for (key, value) in loaded_cache {
+            cache.put(key, value);
         }
+        cache.get(&game_link).cloned()
+    };
+
+    if let Some(image_list) = cached_images {
+        if !image_list.is_empty() {
+            info!(target: "fit_launcher::game_detail_images", game_link = %game_link, count = image_list.len(), elapsed_ms = start.elapsed().as_millis() as u64, "image cache hit");
+            return Ok(image_list);
+        }
+        warn!(
+            "Cached list for '{}' is empty. Fetching anew...",
+            &game_link
+        );
     }
 
     if STOP_FLAG.load(Ordering::Relaxed) {
@@ -205,14 +233,19 @@ pub async fn get_games_images(
     }
 
     // Fetch images with progressive emission
-    let image_srcs = if let Ok(Some(game)) = db::open_connection(&app_handle).and_then(|conn| {
-        let url_hash = db::hash_url(&game_link);
-        db::get_game_by_hash(&conn, url_hash)
-    }) && !game.secondary_images.is_empty()
-    {
-        game.secondary_images
-    } else {
-        scrape_and_emit_images(&app_handle, &game_link).await?
+    let lookup_app = app_handle.clone();
+    let lookup_link = game_link.clone();
+    let cached_game_images = tokio::task::spawn_blocking(move || {
+        let conn = db::open_connection(&lookup_app)?;
+        let url_hash = db::hash_url(&lookup_link);
+        Ok::<_, anyhow::Error>(db::get_game_by_hash(&conn, url_hash)?)
+    })
+    .await
+    .map_err(|error| anyhow::anyhow!("image cache worker failed: {error}"))??;
+
+    let image_srcs = match cached_game_images {
+        Some(game) if !game.secondary_images.is_empty() => game.secondary_images,
+        _ => scrape_and_emit_images(&app_handle, &game_link).await?,
     };
 
     {
@@ -230,18 +263,13 @@ pub async fn get_games_images(
     Ok(image_srcs)
 }
 
-async fn merge_cache_from_file(
-    cache_file_path: &Path,
-    cache: &mut LruCache<String, Vec<String>>,
-) -> Result<()> {
+async fn load_cache_from_file(cache_file_path: &Path) -> Result<HashMap<String, Vec<String>>> {
     if let Ok(data) = tokio::fs::read_to_string(cache_file_path).await
         && let Ok(loaded_cache) = serde_json::from_str::<HashMap<String, Vec<String>>>(&data)
     {
-        for (key, value) in loaded_cache {
-            cache.put(key, value);
-        }
+        return Ok(loaded_cache);
     }
-    Ok(())
+    Ok(HashMap::new())
 }
 
 async fn save_cache_to_file(
@@ -327,7 +355,7 @@ pub fn open_devtools(app: AppHandle) {
     webview_window.open_devtools();
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn launch_game_profile(
     app: AppHandle,
@@ -347,7 +375,7 @@ pub fn launch_game_profile(
     Ok(process)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn launch_runtime_helper(
     app: AppHandle,
@@ -420,7 +448,7 @@ pub async fn prepare_game_launch_diagnostics(game_id: String) -> Result<Vec<Stri
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn discover_runtime_installations() -> Vec<fit_launcher_runtime::RuntimeInstallation> {
     let managed_directory = configured_runtime_directory();
@@ -433,17 +461,111 @@ pub fn discover_runtime_installations() -> Vec<fit_launcher_runtime::RuntimeInst
 fn configured_runtime_directory() -> PathBuf {
     fit_launcher_config::settings::commands::get_installation_settings()
         .runtime_directory
-        .map(PathBuf::from)
+        .and_then(|path| {
+            let path = path.trim().to_string();
+            (!path.is_empty()).then_some(PathBuf::from(path))
+        })
         .unwrap_or_else(fit_launcher_runtime::default_runtime_directory)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn import_proton_runtime(
     source_path: String,
 ) -> Result<fit_launcher_runtime::RuntimeInstallation, String> {
     fit_launcher_runtime::import_runtime(source_path, configured_runtime_directory())
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+#[specta]
+pub async fn list_proton_releases(
+    repository: String,
+) -> Result<Vec<fit_launcher_runtime::ProtonRelease>, String> {
+    let directory = configured_runtime_directory();
+    fit_launcher_runtime::list_proton_releases(&repository, Some(Path::new(&directory)))
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+#[specta]
+pub async fn download_proton_release(
+    app: AppHandle,
+    repository: String,
+    release_tag: String,
+    download_url: String,
+    archive_name: String,
+) -> Result<fit_launcher_runtime::RuntimeInstallation, String> {
+    let key = proton_download_key(&repository, &release_tag);
+    let cancel_flag = Arc::new(AtomicBool::new(false));
+    {
+        let mut active = proton_downloads()
+            .lock()
+            .map_err(|_| "Proton download registry is unavailable".to_string())?;
+        if active.contains_key(&key) {
+            return Err(format!("{repository} {release_tag} is already downloading"));
+        }
+        active.insert(key.clone(), cancel_flag.clone());
+    }
+
+    let directory = configured_runtime_directory();
+    let progress_app = app.clone();
+    let cancel_for_download = cancel_flag.clone();
+    let result = fit_launcher_runtime::download_proton_release_with_progress(
+        directory,
+        &repository,
+        &release_tag,
+        &download_url,
+        &archive_name,
+        move |progress| {
+            let payload = ProtonDownloadProgressPayload {
+                repository: progress.repository,
+                version: progress.version,
+                downloaded_bytes: progress.downloaded_bytes,
+                total_bytes: progress.total_bytes,
+                phase: progress.phase,
+            };
+            let _ = progress_app.emit("fit-launcher:proton-download-progress", payload);
+        },
+        move || cancel_for_download.load(Ordering::Relaxed),
+    )
+    .await;
+
+    if let Ok(mut active) = proton_downloads().lock() {
+        active.remove(&key);
+    }
+
+    result.map_err(|error| error.to_string())
+}
+
+#[tauri::command(async)]
+#[specta]
+pub fn cancel_proton_release(repository: String, release_tag: String) -> Result<(), String> {
+    let key = proton_download_key(&repository, &release_tag);
+    let active = proton_downloads()
+        .lock()
+        .map_err(|_| "Proton download registry is unavailable".to_string())?;
+    match active.get(&key) {
+        Some(cancel_flag) => {
+            cancel_flag.store(true, Ordering::Relaxed);
+            Ok(())
+        }
+        None => Err(format!("No active download for {repository} {release_tag}")),
+    }
+}
+
+#[tauri::command(async)]
+#[specta]
+pub fn remove_managed_runtime(root_path: String) -> Result<(), String> {
+    let managed_root = fs::canonicalize(configured_runtime_directory())
+        .map_err(|error| format!("Managed runtime directory is unavailable: {error}"))?;
+    let target = fs::canonicalize(&root_path)
+        .map_err(|error| format!("Runtime directory is unavailable: {error}"))?;
+    if target == managed_root || !target.starts_with(&managed_root) {
+        return Err("Only runtimes inside Fit Launcher's managed directory can be removed".into());
+    }
+    fs::remove_dir_all(target).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -455,7 +577,7 @@ pub async fn download_latest_proton() -> Result<fit_launcher_runtime::RuntimeIns
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn stop_game_process(
     state: State<'_, fit_launcher_runtime::RuntimeManager>,
@@ -465,7 +587,7 @@ pub fn stop_game_process(
     state.stop(pid, force).map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn list_running_game_processes(
     state: State<'_, fit_launcher_runtime::RuntimeManager>,
@@ -473,19 +595,19 @@ pub fn list_running_game_processes(
     state.list().map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn list_launch_sessions() -> Vec<fit_launcher_runtime::LaunchSession> {
     fit_launcher_runtime::list_launch_sessions()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn clear_launch_sessions() -> Result<(), String> {
     fit_launcher_runtime::clear_launch_sessions().map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn export_launch_sessions(path: String) -> Result<(), String> {
     fit_launcher_runtime::export_launch_sessions(path).map_err(|error| error.to_string())
@@ -498,7 +620,7 @@ pub fn get_default_prefix_path(game_id: String) -> Option<String> {
         .map(|path| path.to_string_lossy().into_owned())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn initialize_runtime_prefix(path: String) -> Result<String, String> {
     fit_launcher_runtime::initialize_prefix(path)
@@ -506,25 +628,25 @@ pub fn initialize_runtime_prefix(path: String) -> Result<String, String> {
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn discover_steam_installations() -> Vec<fit_launcher_steam::SteamInstallation> {
     fit_launcher_steam::discover_steam_installations()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn discover_linux_tools() -> Vec<fit_launcher_runtime::LinuxToolInstallation> {
     fit_launcher_runtime::discover_linux_tools()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn open_steam_add_nonsteam_dialog() -> Result<(), String> {
     fit_launcher_steam::open_add_nonsteam_game_dialog().map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn create_managed_steam_shortcut(game_id: String, title: String) -> Result<String, String> {
     let launcher = std::env::current_exe().map_err(|error| error.to_string())?;
@@ -545,7 +667,7 @@ pub fn create_managed_steam_shortcut(game_id: String, title: String) -> Result<S
     Ok(wrapper.to_string_lossy().into_owned())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn get_steam_client_status() -> Vec<(String, fit_launcher_steam::SteamClientStatus)> {
     fit_launcher_steam::discover_steam_installations()
@@ -558,7 +680,7 @@ pub fn get_steam_client_status() -> Vec<(String, fit_launcher_steam::SteamClient
         .collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn enable_steam_client_api() -> Result<(), String> {
     let installation = fit_launcher_steam::discover_steam_installations()
@@ -569,7 +691,7 @@ pub fn enable_steam_client_api() -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn reconcile_managed_steam_shortcuts(
     shortcuts: Vec<fit_launcher_steam::ShortcutSpec>,
@@ -599,13 +721,13 @@ pub fn reconcile_managed_steam_shortcuts(
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn list_managed_steam_shortcuts() -> Vec<fit_launcher_steam::ManagedShortcut> {
     fit_launcher_steam::list_managed_shortcuts()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn remove_managed_steam_shortcut(game_id: String) -> Result<bool, String> {
     for installation in fit_launcher_steam::discover_steam_installations() {
@@ -621,7 +743,7 @@ pub fn remove_managed_steam_shortcut(game_id: String) -> Result<bool, String> {
     fit_launcher_steam::remove_managed_shortcut(&game_id).map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn repair_managed_steam_shortcut(game_id: String, title: String) -> Result<String, String> {
     let launcher = std::env::current_exe().map_err(|error| error.to_string())?;
@@ -630,7 +752,7 @@ pub fn repair_managed_steam_shortcut(game_id: String, title: String) -> Result<S
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn get_install_queue_status() -> Result<fit_launcher_ui_automation::QueueStatus, CustomError> {
     #[cfg(windows)]
@@ -646,7 +768,7 @@ pub fn get_install_queue_status() -> Result<fit_launcher_ui_automation::QueueSta
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn is_controller_running() -> bool {
     #[cfg(windows)]

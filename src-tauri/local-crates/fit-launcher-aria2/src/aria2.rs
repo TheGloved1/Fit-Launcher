@@ -1,6 +1,7 @@
 use aria2_ws::{Client, Map, TaskOptions};
 use fit_launcher_torrent::FitLauncherConfigAria2;
 use serde_json::Value;
+use std::path::Path;
 
 use tracing::error;
 
@@ -15,6 +16,19 @@ pub async fn aria2_add_uri(
 ) -> Result<String, Aria2Error> {
     #[cfg(not(windows))]
     let _ = aria2_cfg;
+    // Hosters do not always provide a fragment filename. Passing `out=""`
+    // makes aria2 reject the task on some versions; omit it and let aria2
+    // infer Content-Disposition/URL names instead.
+    let filename = filename.and_then(|name| {
+        let name = name.trim();
+        let name = name.rsplit(['/', '\\']).next().unwrap_or(name).trim();
+        if name.is_empty() || name == "." || name == ".." {
+            None
+        } else {
+            Some(Path::new(name).to_string_lossy().into_owned())
+        }
+    });
+
     let mut options = TaskOptions {
         split: Some(1),
         out: filename,

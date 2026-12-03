@@ -55,7 +55,10 @@ export const useGameResource = (href: () => string) => {
     // Read the database first so a slow or unavailable source site cannot hold
     // the entire detail page behind an uncapped network request.
     const cacheLookupStartedAt = performance.now();
-    const cached = await commands.getSingularGameLocal(gameHref);
+    const cached = await withTimeout(
+      commands.getSingularGameLocal(gameHref),
+      GAME_REQUEST_TIMEOUT_MS,
+    );
     logDebug("game-detail", "local cache lookup completed", {
       elapsedMs: Math.round(performance.now() - cacheLookupStartedAt),
       href: gameHref,
@@ -92,7 +95,10 @@ export const useGameResource = (href: () => string) => {
       return null;
     }
 
-    const refreshed = await commands.getSingularGameLocal(gameHref);
+    const refreshed = await withTimeout(
+      commands.getSingularGameLocal(gameHref),
+      GAME_REQUEST_TIMEOUT_MS,
+    );
     logDebug("game-detail", "local cache read after refresh", {
       href: gameHref,
       status: refreshed.status,
@@ -120,20 +126,8 @@ export const useGameImages = (href: () => string) => {
       if (h) {
         void (async () => {
           const imageFetchStartedAt = performance.now();
-          const cached = await cache.getGameImages(h);
-          if (cancelled) return;
-
-          if (cached.status === "ok") {
-            logDebug("game-detail-images", "image cache returned images", {
-              count: cached.data.length,
-              elapsedMs: Math.round(performance.now() - imageFetchStartedAt),
-              href: h,
-            });
-            setImages(cached.data);
-          } else {
-            logWarning("game-detail-images", "image cache request failed", { error: cached.error, href: h });
-          }
-
+          // Subscribe before starting the fetch: the scraper can emit
+          // progressive images while getGameImages is still in flight.
           unlisten = await listen<{ game_link: string; image_url: string }>(
             "game_images::image_ready",
             (e) => {
@@ -147,7 +141,24 @@ export const useGameImages = (href: () => string) => {
             }
           );
 
-          if (cancelled) unlisten();
+          if (cancelled) {
+            unlisten();
+            return;
+          }
+
+          const cached = await cache.getGameImages(h);
+          if (cancelled) return;
+
+          if (cached.status === "ok") {
+            logDebug("game-detail-images", "image cache returned images", {
+              count: cached.data.length,
+              elapsedMs: Math.round(performance.now() - imageFetchStartedAt),
+              href: h,
+            });
+            setImages(cached.data);
+          } else {
+            logWarning("game-detail-images", "image cache request failed", { error: cached.error, href: h });
+          }
         })();
       }
 
@@ -182,7 +193,13 @@ export const useDebridCache = (
         const hash = Debrid.extractHashFromMagnet(magnet);
         if (!hash || cancelled) return;
 
+        const credentialsStartedAt = performance.now();
+        logDebug("game-detail-debrid", "credential lookup started");
         const credInfo = await Debrid.listCredentials();
+        logDebug("game-detail-debrid", "credential lookup settled", {
+          elapsedMs: Math.round(performance.now() - credentialsStartedAt),
+          status: credInfo.status,
+        });
         if (cancelled || credInfo.status !== "ok") return;
 
         const configured = new Set(credInfo.data.configured_providers);

@@ -1,12 +1,12 @@
 import { showError } from "../../helpers/error";
 import { AlertTriangle, Box, ChevronDown, ChevronRight, Download, Info, Languages, MemoryStick, X, Zap, Loader2 } from "lucide-solid";
-import { createSignal, For, Show, Component } from "solid-js";
+import { createMemo, createSignal, For, Show, Component, onCleanup } from "solid-js";
 import { onSettledAsync } from "../../lib/solidCompat";
 import { render } from "@solidjs/web";
-import { FileInfo, DebridProvider, DebridFile, DebridProviderInfo } from "../../bindings";
+import { FileInfo, DebridProvider, DebridFile, DebridProviderInfo, InstallerRuntimeOverride, RuntimeInstallation, commands } from "../../bindings";
 import { Modal } from "../Modal/Modal";
 import { DownloadPopupProps } from "../../types/popup";
-import { DownloadSettingsApi } from "../../api/settings/api";
+import { DownloadSettingsApi, GlobalSettingsApi } from "../../api/settings/api";
 import Checkbox from "../../components/UI/Checkbox/Checkbox";
 import { formatBytes, toTitleCaseExceptions } from "../../helpers/format";
 import LoadingPage from "../../pages/LoadingPage-01/LoadingPage";
@@ -14,6 +14,44 @@ import { DirectLinkWrapper } from "../../types/download";
 import { classifyDdlFiles, classifyTorrentFiles, classifyDebridFiles } from "../../helpers/classify";
 import { DM } from "../../api/manager/api";
 import * as Debrid from "../../api/debrid/api";
+import { logDebug, logError } from "../../helpers/debug";
+import { RUNTIME_CATALOG_CHANGED_EVENT } from "../../services/runtimeCatalog";
+
+function safeDownloadUrlForLog(value: string): string {
+    try {
+        const url = new URL(value);
+        return `${url.protocol}//${url.host}${url.pathname}`;
+    } catch {
+        return "<invalid-url>";
+    }
+}
+
+type HosterFlowPhase =
+    | "idle"
+    | "discovering"
+    | "extracting"
+    | "challenge-required"
+    | "opening-verifier"
+    | "waiting-verification"
+    | "reading-browser-state"
+    | "validating"
+    | "success"
+    | "cancelled"
+    | "error";
+
+type HosterFlowState = {
+    phase: HosterFlowPhase;
+    message: string | null;
+};
+
+function isValidFuckingFastDirectLink(link: DirectLinkWrapper): boolean {
+    try {
+        const url = new URL(link.url);
+        return (url.hostname === "fuckingfast.co" || url.hostname === "dl.fuckingfast.co") && url.pathname.startsWith("/dl/");
+    } catch {
+        return false;
+    }
+}
 
 // Unified file item - works for torrent, DDL, and debrid files
 type FileItemProps = {
@@ -138,6 +176,11 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
     const LastStepPopup = () => {
         const [loading, setLoading] = createSignal(true);
         const [error, setError] = createSignal<string | null>(null);
+        const [runtimeOptions, setRuntimeOptions] = createSignal<RuntimeInstallation[]>([]);
+        const [installerRuntime, setInstallerRuntime] = createSignal<InstallerRuntimeOverride | null>(null);
+        const [hosterFlow, setHosterFlow] = createSignal<HosterFlowState>({ phase: "idle", message: null });
+        let hosterAttempt = 0;
+        onCleanup(() => { hosterAttempt += 1; });
         // Torrent state
         const [listFiles, setListFiles] = createSignal<FileInfo[]>([]);
         const [selectedFileIndices, setSelectedFileIndices] = createSignal(new Set<number>());
@@ -179,6 +222,20 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
 
         onSettledAsync(async () => {
             try {
+                const [installationSettings, discoveredRuntimes] = await Promise.all([
+                    GlobalSettingsApi.getInstallationSettings(),
+                    commands.discoverRuntimeInstallations(),
+                ]);
+                setRuntimeOptions(discoveredRuntimes.filter((runtime) => runtime.kind !== "Native"));
+                if (
+                    installationSettings.default_runtime &&
+                    installationSettings.default_runtime_path
+                ) {
+                    setInstallerRuntime({
+                        kind: installationSettings.default_runtime as InstallerRuntimeOverride["kind"],
+                        executable_path: installationSettings.default_runtime_path,
+                    });
+                }
                 if (props.downloadType === "bittorrent") {
                     await initTorrent();
                 } else {
@@ -193,6 +250,14 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
                 setLoading(false);
             }
         });
+
+        const refreshRuntimeOptions = () => {
+            void commands.discoverRuntimeInstallations()
+                .then((runtimes) => setRuntimeOptions(runtimes.filter((runtime) => runtime.kind !== "Native")))
+                .catch((runtimeError) => console.warn("Failed to refresh installer runtimes", runtimeError));
+        };
+        window.addEventListener(RUNTIME_CATALOG_CHANGED_EVENT, refreshRuntimeOptions);
+        onCleanup(() => window.removeEventListener(RUNTIME_CATALOG_CHANGED_EVENT, refreshRuntimeOptions));
 
         async function initTorrent() {
             const settings = await DownloadSettingsApi.getDownloadSettings();
@@ -278,7 +343,7 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
 
                 if (props.downloadType === "bittorrent") {
                     const selected = Array.from(selectedFileIndices());
-                    const result = await DM.addTorrent(game.magnetlink, selected, path, game);
+                    const result = await DM.addTorrent(game.magnetlink, selected, path, game, installerRuntime());
                     if (result.status === "error") {
                         throw new Error(result.error);
                     }
@@ -288,7 +353,7 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
 
                     console.log("adding DDL aria2 task...");
 
-                    const result = await DM.addDdl(selectedLinks, path, game);
+                    const result = await DM.addDdl(selectedLinks, path, game, installerRuntime());
                     if (result.status === "error") {
                         throw new Error(result.error);
                     }
@@ -309,39 +374,136 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
 
 
         async function loadHosterLinks(hoster: "fuckingfast" | "datanodes") {
+            const attempt = ++hosterAttempt;
+            const transition = (phase: HosterFlowPhase, message: string | null = null) => {
+                if (attempt !== hosterAttempt) return false;
+                setHosterFlow({ phase, message });
+                return true;
+            };
+            logDebug("fuckingfast-flow", "hoster button clicked", {
+                attempt,
+                hoster,
+                gameUrl: safeDownloadUrlForLog(props.downloadedGame.href),
+            });
             setLoading(true);
             setError(null);
+            transition("discovering", `Finding ${toTitleCaseExceptions(hoster)} files…`);
             setSelectedHoster(hoster);
+            setDirectLinks([]);
+            setDdlSelectedUrls(new Set<string>());
 
             try {
+                logDebug("fuckingfast-flow", "requesting hoster links", { hoster });
                 const links = await DM.getDatahosterLinks(props.downloadedGame.href, hoster);
+                if (attempt !== hosterAttempt) return;
+                logDebug("fuckingfast-flow", "hoster links request settled", {
+                    hoster,
+                    count: links?.length ?? 0,
+                    hasLinks: Boolean(links?.length),
+                });
                 if (!links || links.length === 0) {
-                    setError(`No ${toTitleCaseExceptions(hoster)} links found`);
-                    setLoading(false);
+                    logDebug("fuckingfast-flow", "no hoster links found", { hoster });
+                    const message = `No ${toTitleCaseExceptions(hoster)} links were found on this game page.`;
+                    transition("error", message);
+                    setError(message);
                     return;
                 }
 
                 if (hoster === "fuckingfast") {
-                    const extracted = await DM.extractFuckingfastDDL(links);
-                    if (!extracted || extracted.length === 0) {
-                        setError("Failed to extract direct download links");
-                        setLoading(false);
-                        return;
+                    transition("extracting", `Resolving ${links.length} FuckingFast file${links.length === 1 ? "" : "s"}…`);
+                    logDebug("fuckingfast-flow", "starting direct-link extraction", {
+                        count: links.length,
+                        firstLink: safeDownloadUrlForLog(links[0]),
+                    });
+                    let extraction = await DM.extractFuckingfastDDL(links);
+                    if (attempt !== hosterAttempt) return;
+                    logDebug("fuckingfast-flow", "direct-link extraction settled", {
+                        status: extraction.status,
+                        error: extraction.status === "error" ? String(extraction.error) : undefined,
+                        count: extraction.status === "ok" ? extraction.data.length : 0,
+                    });
+
+                    if (extraction.status === "error" && /cloudflare/i.test(String(extraction.error))) {
+                        transition("challenge-required", "FuckingFast requires browser verification.");
+                        logDebug("fuckingfast-flow", "Cloudflare challenge detected; opening verification window", {
+                            firstLink: safeDownloadUrlForLog(links[0]),
+                            extractionError: String(extraction.error),
+                        });
+                        transition("opening-verifier", "Opening the FuckingFast verification window…");
+                        logDebug("fuckingfast-flow", "calling verification-window command");
+                        transition("waiting-verification", "Complete any verification shown in the separate window. It will close after every file link is captured.");
+                        const challenge = await DM.solveFuckingfastChallenge(links);
+                        if (attempt !== hosterAttempt) return;
+                        logDebug("fuckingfast-flow", "verification-window command settled", {
+                            status: challenge.status,
+                            error: challenge.status === "error" ? String(challenge.error) : undefined,
+                        });
+                        if (challenge.status === "error") {
+                            const challengeError = String(challenge.error);
+                            if (/closed before|cancel/i.test(challengeError)) {
+                                transition("cancelled", "Verification was cancelled before the download links were ready.");
+                            }
+                            throw new Error(String(challenge.error));
+                        }
+
+                        transition("reading-browser-state", "Verification completed. Reading the captured download links…");
+                        extraction = { status: "ok", data: challenge.data };
+                        logDebug("fuckingfast-flow", "browser-context extraction settled", {
+                            status: "ok",
+                            count: challenge.data.length,
+                        });
                     }
-                    // adapt to wrapper
-                    const wrapped = extracted.map((e) => ({ ...e } as DirectLinkWrapper));
+
+                    if (extraction.status === "error") {
+                        logError("fuckingfast-flow", "direct-link extraction failed", {
+                            error: String(extraction.error),
+                        });
+                        throw new Error(String(extraction.error));
+                    }
+
+                    transition("validating", "Validating the captured FuckingFast files…");
+                    const wrapped = extraction.data.map((e) => ({ ...e } as DirectLinkWrapper));
+                    const validLinks = wrapped.filter(isValidFuckingFastDirectLink);
+                    if (validLinks.length !== links.length) {
+                        throw new Error(`FuckingFast returned ${validLinks.length} valid file links for ${links.length} expected parts.`);
+                    }
+                    if (attempt !== hosterAttempt) return;
                     setDirectLinks(wrapped);
                     setDdlSelectedUrls(new Set(wrapped.map((w) => w.url)));
+                    transition("success", `${wrapped.length} FuckingFast file${wrapped.length === 1 ? "" : "s"} ready.`);
+                    logDebug("fuckingfast-flow", "direct links are ready for selection", {
+                        count: wrapped.length,
+                    });
                 } else {
                     const wrapped = links.map((url) => ({ url, filename: url.split("/").pop() || "file.bin" } as DirectLinkWrapper));
                     setDirectLinks(wrapped);
                     setDdlSelectedUrls(new Set(wrapped.map((w) => w.url)));
+                    transition("success", `${wrapped.length} ${toTitleCaseExceptions(hoster)} file${wrapped.length === 1 ? "" : "s"} ready.`);
+                    logDebug("fuckingfast-flow", "non-FuckingFast links are ready for selection", {
+                        hoster,
+                        count: wrapped.length,
+                    });
                 }
             } catch (e) {
+                if (attempt !== hosterAttempt) return;
                 console.error("loadHosterLinks error", e);
-                setError(`Failed to load ${toTitleCaseExceptions(hoster)} links`);
+                const message = e instanceof Error ? e.message : String(e);
+                const wasCancelled = hosterFlow().phase === "cancelled";
+                logError("fuckingfast-flow", "hoster link flow failed", {
+                    hoster,
+                    cancelled: wasCancelled,
+                    error: message,
+                });
+                if (!wasCancelled) {
+                    transition("error", message);
+                    setError(
+                        message && message !== "undefined"
+                            ? message
+                            : `Failed to load ${toTitleCaseExceptions(hoster)} links`
+                    );
+                }
             } finally {
-                setLoading(false);
+                if (attempt === hosterAttempt) setLoading(false);
             }
         }
 
@@ -589,7 +751,10 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
 
                 // Use existing DDL mechanism - convert DownloadedGame to Game
                 const gameForDm = { ...props.downloadedGame, secondary_images: [] as string[] };
-                await DM.addDdl(wrappedLinks, path, gameForDm);
+            const result = await DM.addDdl(wrappedLinks, path, gameForDm, installerRuntime());
+                if (result.status === "error") {
+                    throw new Error(String(result.error));
+                }
 
                 props.onFinish?.();
                 destroy();
@@ -642,11 +807,17 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
             }
         }
 
+        const torrentCategorized = createMemo(() => classifyTorrentFiles(listFiles()));
+        const torrentFileByName = createMemo(
+            () => new Map(listFiles().map((file) => [file.file_name, file]))
+        );
+        const torrentIndexByName = createMemo(
+            () => new Map(listFiles().map((file, index) => [file.file_name, index]))
+        );
+        const ddlCategorized = createMemo(() => classifyDdlFiles(directLinks()));
+        const categorizedDebridFiles = createMemo(() => classifyDebridFiles(debridFiles()));
+
         const renderTorrentUI = () => {
-            const categorized = classifyTorrentFiles(listFiles());
-            // update signals so the UI reflects classification if needed
-            // we keep original categorizedFiles signal for compatibility
-            // (but don't clobber user selections)
             return (
                 <>
                     <div class="text-center">
@@ -668,25 +839,29 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
                                     <div class="text-sm text-muted p-4 border border-dashed border-secondary-20 rounded-md bg-background-20 my-2 mx-2">No files were detected in this torrent. This may happen if the game uses an old format without Pastebin support. A future update will fix this for older titles.</div>
                                 }>
                                     <div class="divide-y divide-secondary-20 -mx-2">
-                                        <Show when={Object.entries(categorized.Languages).length > 0 || Object.entries(categorized.Others).length > 0}>
+                                        <Show when={Object.keys(torrentCategorized().Languages).length > 0 || Object.keys(torrentCategorized().Others).length > 0}>
                                             <div class="w-full flex justify-end px-4 py-2">
                                                 <button onClick={deselectOptionalFiles} class="text-xs flex items-center gap-1 px-2.5 py-1 rounded border border-yellow-500/30 bg-yellow-500/10 text-yellow-500 hover:bg-yellow-500/15 transition-colors"><X class="w-3 h-3" /><span>Deselect All Languages & Extras</span></button>
                                             </div>
                                         </Show>
 
-                                        <For each={Object.entries(categorized.Languages)}>
-                                            {([originalName, displayName]) => {
-                                                const file = listFiles().find(f => f.file_name === originalName);
-                                                const idx = findFileIndex(originalName);
-                                                return <FileItem name={originalName} displayName={toTitleCaseExceptions(displayName)} size={file?.length ?? 0} id={idx} selected={selectedFileIndices().has(idx)} onToggle={() => toggleFileSelection(idx)} />;
+                                        <For each={Object.entries(torrentCategorized().Languages)} keyed={(entry) => entry[0]}>
+                                            {(entry) => {
+                                                const originalName = () => entry()[0];
+                                                const displayName = () => entry()[1];
+                                                const file = () => torrentFileByName().get(originalName());
+                                                const index = () => torrentIndexByName().get(originalName()) ?? -1;
+                                                return <FileItem name={originalName()} displayName={toTitleCaseExceptions(displayName())} size={file()?.length ?? 0} id={index()} selected={selectedFileIndices().has(index())} onToggle={() => toggleFileSelection(index())} />;
                                             }}
                                         </For>
 
-                                        <For each={Object.entries(categorized.Others)}>
-                                            {([originalName, displayName]) => {
-                                                const file = listFiles().find(f => f.file_name === originalName);
-                                                const idx = findFileIndex(originalName);
-                                                return <FileItem name={originalName} displayName={toTitleCaseExceptions(displayName)} size={file?.length ?? 0} id={idx} selected={selectedFileIndices().has(idx)} onToggle={() => toggleFileSelection(idx)} />;
+                                        <For each={Object.entries(torrentCategorized().Others)} keyed={(entry) => entry[0]}>
+                                            {(entry) => {
+                                                const originalName = () => entry()[0];
+                                                const displayName = () => entry()[1];
+                                                const file = () => torrentFileByName().get(originalName());
+                                                const index = () => torrentIndexByName().get(originalName()) ?? -1;
+                                                return <FileItem name={originalName()} displayName={toTitleCaseExceptions(displayName())} size={file()?.length ?? 0} id={index()} selected={selectedFileIndices().has(index())} onToggle={() => toggleFileSelection(index())} />;
                                             }}
                                         </For>
 
@@ -701,9 +876,9 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
                                         <Show when={showTorrentAdvanced()}>
                                             <div class="px-4 py-2 bg-background-20/50 text-xs text-text/80"><AlertTriangle class="w-4 h-4 inline mr-1 text-yellow-500" /> Warning: Only modify these if you know what you're doing</div>
                                             <For each={uncategorizedFiles()}>{(fileName) => {
-                                                const file = listFiles().find(f => f.file_name === fileName);
-                                                const idx = findFileIndex(fileName);
-                                                return <FileItem name={fileName} displayName={fileName} size={file?.length ?? 0} id={idx} selected={selectedFileIndices().has(idx)} onToggle={() => toggleFileSelection(idx)} />;
+                                                const file = () => torrentFileByName().get(fileName);
+                                                const index = () => torrentIndexByName().get(fileName) ?? -1;
+                                                return <FileItem name={fileName} displayName={fileName} size={file()?.length ?? 0} id={index()} selected={selectedFileIndices().has(index())} onToggle={() => toggleFileSelection(index())} />;
                                             }}</For>
                                         </Show>
 
@@ -717,7 +892,6 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
         };
 
         const renderDDLUI = () => {
-            const categorized = classifyDdlFiles(directLinks());
             const hasProviderSelected = () => selectedHoster() !== null || selectedDebridProvider() !== null;
 
             return (
@@ -732,7 +906,7 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
                                     <h3 class="text-sm font-semibold text-text">File Hosters</h3>
                                 </div>
                                 <div class="grid grid-cols-1 gap-2">
-                                    <ProviderCard name="FuckingFast" subtitle="Fast downloads" icon="https://fuckingfast.co/static/favicon.ico" onClick={() => loadHosterLinks("fuckingfast")} />
+                                    <ProviderCard name="FuckingFast" subtitle="Fast downloads" icon="https://fuckingfast.co/static/favicon.ico" disabled={loading()} onClick={() => loadHosterLinks("fuckingfast")} />
                                     <ProviderCard name="DataNodes" subtitle="Unavailable" icon="https://datanodes.to/favicon.ico" disabled onClick={() => loadHosterLinks("datanodes")} />
                                 </div>
                             </div>
@@ -779,21 +953,28 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
                             <div class="sticky top-0 z-20 backdrop-blur-md bg-background-30/80 py-3 px-4 border-b border-secondary-20/50"><h3 class="text-sm font-semibold text-text flex items-center gap-2"><Box class="w-4 h-4 text-accent" /> Files from {toTitleCaseExceptions(selectedHoster()!)}</h3></div>
                             <div class="px-2">
                                 <Show when={!loading()} fallback={<LoadingPage />}>
-                                    <Show when={directLinks().length > 0} fallback={<div class="text-sm text-muted p-4 border border-dashed border-secondary-20 rounded-md bg-background-20 my-2 mx-2">No downloadable files found</div>}>
+                                    <Show
+                                        when={directLinks().length > 0}
+                                        fallback={
+                                            <Show when={hosterFlow().phase === "success"}>
+                                                <div class="text-sm text-muted p-4 border border-dashed border-secondary-20 rounded-md bg-background-20 my-2 mx-2">No downloadable files found</div>
+                                            </Show>
+                                        }
+                                    >
                                         <div class="divide-y divide-secondary-20 -mx-2">
-                                            <Show when={categorized.Others.length > 0}>
+                                            <Show when={ddlCategorized().Others.length > 0}>
                                                 <div class="w-full flex justify-end px-4 py-2"><button onClick={deselectOptionalFiles} class="text-xs flex items-center gap-1 px-2.5 py-1 rounded border border-yellow-500/30 bg-yellow-500/10 text-yellow-500 hover:bg-yellow-500/15 transition-colors"><X class="w-3 h-3" /><span>Deselect All Languages & Extras</span></button></div>
                                             </Show>
 
-                                            <For each={categorized.Main}>{(file) => <FileItem name={file.filename || ""} displayName={file.displayName || file.filename || ""} size={file.size || 0} id={file.url} selected={ddlSelectedUrls().has(file.url)} onToggle={() => toggleDdlSelection(file.url)} />}</For>
+                                            <For each={ddlCategorized().Main} keyed={(file) => file.url}>{(file) => <FileItem name={file().filename || ""} displayName={file().displayName || file().filename || ""} size={file().size || 0} id={file().url} selected={ddlSelectedUrls().has(file().url)} onToggle={() => toggleDdlSelection(file().url)} />}</For>
 
-                                            <Show when={categorized.Languages.length > 0}><div class="px-4 py-2 bg-background-20/50 text-xs text-text/80"><Languages class="w-4 h-4 inline mr-1 text-accent" /> Language Files - Select languages you need</div><For each={categorized.Languages}>{(file) => <FileItem name={file.filename || ""} displayName={file.displayName || file.filename || ""} size={file.size || 0} id={file.url} selected={ddlSelectedUrls().has(file.url)} onToggle={() => toggleDdlSelection(file.url)} />}</For></Show>
+                                            <Show when={ddlCategorized().Languages.length > 0}><div class="px-4 py-2 bg-background-20/50 text-xs text-text/80"><Languages class="w-4 h-4 inline mr-1 text-accent" /> Language Files - Select languages you need</div><For each={ddlCategorized().Languages} keyed={(file) => file.url}>{(file) => <FileItem name={file().filename || ""} displayName={file().displayName || file().filename || ""} size={file().size || 0} id={file().url} selected={ddlSelectedUrls().has(file().url)} onToggle={() => toggleDdlSelection(file().url)} />}</For></Show>
 
-                                            <Show when={categorized.Others.length > 0}><div class="px-4 py-2 bg-background-20/50 text-xs text-text/80"><AlertTriangle class="w-4 h-4 inline mr-1 text-yellow-500" /> Optional Content - Only download if needed</div><For each={categorized.Others}>{(file) => <FileItem name={file.filename || ""} displayName={file.displayName || file.filename || ""} size={file.size || 0} id={file.url} selected={ddlSelectedUrls().has(file.url)} onToggle={() => toggleDdlSelection(file.url)} />}</For></Show>
+                                            <Show when={ddlCategorized().Others.length > 0}><div class="px-4 py-2 bg-background-20/50 text-xs text-text/80"><AlertTriangle class="w-4 h-4 inline mr-1 text-yellow-500" /> Optional Content - Only download if needed</div><For each={ddlCategorized().Others} keyed={(file) => file.url}>{(file) => <FileItem name={file().filename || ""} displayName={file().displayName || file().filename || ""} size={file().size || 0} id={file().url} selected={ddlSelectedUrls().has(file().url)} onToggle={() => toggleDdlSelection(file().url)} />}</For></Show>
 
-                                            <Show when={categorized.Parts.length > 0}>
+                                            <Show when={ddlCategorized().Parts.length > 0}>
                                                 <div class="px-4 py-2"><button onClick={() => setShowDdlAdvanced(!showDdlAdvanced())} class="text-xs text-accent hover:underline flex items-center gap-1"><Show when={showDdlAdvanced()} fallback={<><ChevronRight class="w-3 h-3" /> Show file parts</>}><><ChevronDown class="w-3 h-3" /> Hide file parts</></Show></button></div>
-                                                <Show when={showDdlAdvanced()}><div class="px-4 py-2 bg-background-20/50 text-xs text-text/80"><AlertTriangle class="w-4 h-4 inline mr-1 text-yellow-500" /> Warning: Only modify these if you know what you're doing</div><For each={categorized.Parts}>{(file) => <FileItem name={file.filename || ""} displayName={file.displayName || file.filename || ""} size={file.size || 0} id={file.url} selected={ddlSelectedUrls().has(file.url)} onToggle={() => toggleDdlSelection(file.url)} />}</For></Show>
+                                                <Show when={showDdlAdvanced()}><div class="px-4 py-2 bg-background-20/50 text-xs text-text/80"><AlertTriangle class="w-4 h-4 inline mr-1 text-yellow-500" /> Warning: Only modify these if you know what you're doing</div><For each={ddlCategorized().Parts} keyed={(file) => file.url}>{(file) => <FileItem name={file().filename || ""} displayName={file().displayName || file().filename || ""} size={file().size || 0} id={file().url} selected={ddlSelectedUrls().has(file().url)} onToggle={() => toggleDdlSelection(file().url)} />}</For></Show>
                                             </Show>
 
                                         </div>
@@ -811,7 +992,7 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
                                 return <CachingProgress name={cachingStatus.name} progress={cachingStatus.progress} speed={cachingStatus.speed} seeders={cachingStatus.seeders} onRefresh={pollCachingProgress} onCancel={cancelCaching} />;
                             }
 
-                            const debridCategorized = classifyDebridFiles(debridFiles());
+                            const debridCategorized = categorizedDebridFiles();
                             return (
                                 <>
                                     {/* Real-Debrid warning when files are deselected */}
@@ -892,6 +1073,41 @@ export default function createLastStepDownloadPopup(props: DownloadPopupProps) {
         return (
             <Modal {...props} onClose={destroy} onConfirm={handleStartDownload} disabledConfirm={loading} maxWidth="3xl">
                 <div class="space-y-6">
+                    <div class="rounded-xl border border-secondary-20 bg-background-30 p-4">
+                        <div class="mb-2">
+                            <h3 class="text-sm font-semibold text-text">Installer runtime</h3>
+                            <p class="text-xs text-muted">Automatic uses the global default runtime, then the first validated Linux runtime.</p>
+                        </div>
+                        <select
+                            value={installerRuntime() ? `${installerRuntime()!.kind}::${installerRuntime()!.executable_path}` : ""}
+                            onChange={(event) => {
+                                const value = event.currentTarget.value;
+                                if (!value) {
+                                    setInstallerRuntime(null);
+                                    return;
+                                }
+                                const separator = value.indexOf("::");
+                                if (separator < 0) return;
+                                setInstallerRuntime({
+                                    kind: value.slice(0, separator) as InstallerRuntimeOverride["kind"],
+                                    executable_path: value.slice(separator + 2),
+                                });
+                            }}
+                            class="w-full rounded-lg border border-secondary-20 bg-background px-3 py-2 text-sm text-text"
+                        >
+                            <option value="">Automatic / global default</option>
+                            <For each={runtimeOptions()}>
+                                {(runtime) => (
+                                    <option value={`${runtime.kind}::${runtime.executable_path}`}>
+                                        {runtime.name}{runtime.version ? ` (${runtime.version})` : ""} — {runtime.source}
+                                    </option>
+                                )}
+                            </For>
+                        </select>
+                    </div>
+                    <Show when={hosterFlow().message && hosterFlow().phase !== "error"}>
+                        <div class="bg-blue-500/10 text-blue-300 rounded-lg p-3 text-sm">{hosterFlow().message}</div>
+                    </Show>
                     <Show when={error()}>
                         <div class="bg-red-500/10 text-red-500 rounded-lg p-3 text-sm">{error()}</div>
                     </Show>

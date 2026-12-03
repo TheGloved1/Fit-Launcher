@@ -10,7 +10,7 @@ async fn test_list_torrent_files() -> anyhow::Result<()> {
         .await
         .map_err(|e| anyhow!("{e}"))?;
 
-    println!("files: {:#?}", &parsed);
+    println!("files: {:#?}", parsed);
     assert_eq!(
         parsed[0],
         FileInfo {

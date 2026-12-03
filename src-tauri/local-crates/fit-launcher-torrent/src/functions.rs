@@ -202,17 +202,32 @@ pub async fn aria2_client_from_config(
     }
 
     if *start_daemon {
+        // A previous FitLauncher process may still own the configured RPC
+        // port. Reuse a healthy daemon before trying to spawn another one;
+        // otherwise repeated launches consume the entire configured port
+        // range and leave the download-manager Tauri state unregistered.
+        match aria2_ws::Client::connect(&format!("ws://127.0.0.1:{port}/jsonrpc"), token.as_deref())
+            .await
+        {
+            Ok(client) => {
+                info!("Connected to existing aria2c instance on configured port: {port}");
+                return Ok(client);
+            }
+            Err(err) => {
+                info!("No reusable aria2c instance on configured port {port}: {err}");
+            }
+        }
+
         let exec = if cfg!(windows) {
             current_exe().unwrap().parent().unwrap().join("aria2c.exe")
         } else {
             PathBuf::from("aria2c")
         };
 
-        let rpc_port = find_port_in_range(*port, 10, None).await.ok_or_else(|| {
+        let rpc_port = find_port_in_range(*port, 100, None).await.ok_or_else(|| {
             anyhow::anyhow!(
-                "Could not find available port in range {}-{}",
-                *port,
-                *port + 4
+                "Could not find available aria2 RPC port starting at {}",
+                *port
             )
         })?;
         if &rpc_port != port {
@@ -221,13 +236,12 @@ pub async fn aria2_client_from_config(
             write_cfg(v2_path, &new_cfg)?;
         }
 
-        let bt_port = find_port_in_range(config.bittorrent.listen_port, 5, Some(rpc_port))
+        let bt_port = find_port_in_range(config.bittorrent.listen_port, 100, Some(rpc_port))
             .await
             .ok_or_else(|| {
                 anyhow::anyhow!(
-                    "Could not find available BitTorrent port in range {}-{}",
-                    config.bittorrent.listen_port,
-                    config.bittorrent.listen_port + 4
+                    "Could not find available BitTorrent port starting at {}",
+                    config.bittorrent.listen_port
                 )
             })?;
 

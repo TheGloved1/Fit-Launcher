@@ -29,6 +29,8 @@ impl InstallationManager {
         game: Game,
         download_path: PathBuf,
         download_id: Option<Uuid>,
+        setup_path: Option<PathBuf>,
+        runtime_override: Option<(String, PathBuf)>,
     ) -> Uuid {
         let id = Uuid::new_v4();
         let job = InstallationJob {
@@ -37,6 +39,9 @@ impl InstallationManager {
             cancel_emitter: CancellationToken::new(),
             game,
             path: download_path,
+            setup_path,
+            runtime_override_kind: runtime_override.as_ref().map(|(kind, _)| kind.clone()),
+            runtime_override_path: runtime_override.map(|(_, path)| path),
         };
 
         self.jobs.write().await.insert(id, Arc::new(job));
@@ -100,8 +105,22 @@ impl InstallationManager {
         };
         info!("Starting auto installation: {}", &job.game.title);
 
-        let result = job.auto_installation(app_handle, id).await;
+        let result = job.auto_installation(app_handle.clone(), id).await;
         if let Err(e) = result {
+            use tauri::Emitter;
+
+            let message = e.to_string();
+            let _ = app_handle.emit("setup::progress::error", message.clone());
+            let _ = app_handle.emit(
+                "setup::hook::stopped",
+                serde_json::json!({
+                    "id": id.to_string(),
+                    "download_id": job.download_id.map(|download_id| download_id.to_string()),
+                    "download_path": job.path.to_string_lossy(),
+                    "success": false,
+                    "error": message,
+                }),
+            );
             job.cancel_emitter.cancel();
             self.fail_job(id, e).await;
         }

@@ -1,4 +1,4 @@
-import { lazy, onCleanup } from 'solid-js';
+import { Errored, lazy, Loading, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { createRouter, memoryHistory } from '@solidjs/router';
 import Topbar from './components/Topbar-01/Topbar';
@@ -24,10 +24,22 @@ import { DM } from './api/manager/api';
 import { initRouteObserver } from './services/routeObserver';
 import { registerDeepLinkHandling } from './services/deepLink';
 import { startClientPerformanceLogging } from './services/clientPerformance';
+import LoadingPage from './pages/LoadingPage-01/LoadingPage';
+import { logDebug } from './helpers/debug';
 
 const themeManager = new ThemeManagerApi();
 
 export const pageAbortController = new AbortController();
+
+const loadGameDetailsRoute = async () => {
+  const startedAt = performance.now();
+  logDebug('game-navigation', 'detail route import started');
+  const route = await import('./pages/Download-Game-UUID-01/Download-Game-UUID');
+  logDebug('game-navigation', 'detail route import settled', {
+    elapsedMs: Math.round(performance.now() - startedAt),
+  });
+  return route;
+};
 
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -162,7 +174,7 @@ function App(props: { children: number | boolean | Node | JSX.ArrayElement | (st
 
   const sidebarRoutes = [
     { path: '/', component: lazy(() => import('./pages/Gamehub-01/Gamehub')) },
-    { path: '/game/:uuid', component: lazy(() => import('./pages/Download-Game-UUID-01/Download-Game-UUID')) },
+    { path: '/game/:uuid', component: lazy(loadGameDetailsRoute) },
     { path: '/discovery-page', component: lazy(() => import('./pages/Discovery-01/Discovery')) },
     { path: '/downloads-page', component: lazy(() => import('./pages/Downloads-01/Downloads-Page')) },
     { path: '/library', component: lazy(() => import('./pages/Library-01/Library')) },
@@ -185,7 +197,21 @@ function App(props: { children: number | boolean | Node | JSX.ArrayElement | (st
 
               <Topbar />
               <div class="flex-1 overflow-y-auto no-scrollbar" id="scrollElement">
-                {props.children}
+                <Errored fallback={(error, reset) => (
+                  <div class="flex min-h-full flex-col items-center justify-center gap-4 p-8 text-center">
+                    <p class="text-lg">This page could not be loaded.</p>
+                    <p class="max-w-xl text-sm text-muted">{String(error())}</p>
+                    <button class="rounded bg-primary px-4 py-2" onClick={reset}>Retry</button>
+                  </div>
+                )}>
+                  <Loading fallback={
+                    <div class="flex min-h-full flex-col items-center justify-center gap-4 p-8 text-center">
+                      <LoadingPage />
+                    </div>
+                  }>
+                    {props.children}
+                  </Loading>
+                </Errored>
               </div>
 
             </div>

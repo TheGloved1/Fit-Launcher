@@ -1,8 +1,6 @@
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-#[cfg(windows)]
-use fit_launcher_scraping::db::extract_slug;
 use fit_launcher_scraping::structs::Game;
 use tauri::async_runtime::spawn_blocking;
 use tokio_util::sync::CancellationToken;
@@ -13,6 +11,155 @@ use crate::InstallationError;
 use crate::backend::{InstallationRequest, prepare_installation};
 
 const INSTALLER_LOG_LIMIT: usize = 64 * 1024;
+
+fn installer_game_slug(game: &Game) -> String {
+    let source = if game.title.trim().is_empty() {
+        game.href
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or("game")
+    } else {
+        game.title.as_str()
+    };
+    let slug: String = source
+        .chars()
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.') {
+                character
+            } else if character.is_whitespace() {
+                '-'
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let slug = slug.trim_matches(['-', '_', '.']).to_string();
+    if slug.is_empty() {
+        "game".to_string()
+    } else {
+        slug
+    }
+}
+
+#[cfg(all(test, not(windows)))]
+mod runtime_selection_tests {
+    use super::*;
+
+    #[test]
+    fn per_game_runtime_override_wins_over_global_default() {
+        let root = std::env::temp_dir().join(format!("fit-runtime-test-{}", Uuid::new_v4()));
+        let override_path = root.join("override-runtime");
+        let global_path = root.join("global-runtime");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(&override_path, b"").unwrap();
+        std::fs::write(&global_path, b"").unwrap();
+
+        let settings = fit_launcher_config::settings::creation::InstallationSettings {
+            default_runtime: Some("Wine".to_string()),
+            default_runtime_path: Some(global_path.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+
+        let (kind, path) =
+            selected_installer_runtime(&settings, Some(("Custom", override_path.as_path())))
+                .unwrap();
+        assert_eq!(kind, fit_launcher_runtime::RuntimeKind::Custom);
+        assert_eq!(path, override_path);
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+fn installer_install_path(
+    source_path: &Path,
+    game: &Game,
+    configured_root: Option<&str>,
+) -> PathBuf {
+    let root = configured_root
+        .map(str::trim)
+        .filter(|root| !root.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| source_path.parent().map(PathBuf::from))
+        .unwrap_or_else(|| source_path.to_path_buf());
+    root.join(installer_game_slug(game))
+}
+
+#[cfg(not(windows))]
+fn host_path_to_wine_path(path: &Path) -> String {
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    format!("Z:{}", path.to_string_lossy().replace('/', "\\"))
+}
+
+#[cfg(not(windows))]
+fn selected_installer_runtime(
+    settings: &fit_launcher_config::settings::creation::InstallationSettings,
+    runtime_override: Option<(&str, &Path)>,
+) -> Result<(fit_launcher_runtime::RuntimeKind, PathBuf), crate::InstallationError> {
+    let configured_kind = runtime_override
+        .map(|(kind, _)| kind.trim())
+        .filter(|kind| !kind.is_empty() && *kind != "Native")
+        .or_else(|| {
+            settings
+                .default_runtime
+                .as_deref()
+                .map(str::trim)
+                .filter(|kind| !kind.is_empty() && *kind != "Native")
+        });
+
+    if let Some(kind) = configured_kind {
+        let runtime_kind = match kind {
+            "Wine" => fit_launcher_runtime::RuntimeKind::Wine,
+            "Proton" => fit_launcher_runtime::RuntimeKind::Proton,
+            "Umu" => fit_launcher_runtime::RuntimeKind::Umu,
+            "Custom" => fit_launcher_runtime::RuntimeKind::Custom,
+            unsupported => {
+                return Err(crate::InstallationError::IOError(format!(
+                    "Unsupported default installer runtime: {unsupported}"
+                )));
+            }
+        };
+        let runtime_path = runtime_override
+            .map(|(_, path)| path.to_path_buf())
+            .or_else(|| {
+                settings
+                    .default_runtime_path
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|path| !path.is_empty())
+                    .map(PathBuf::from)
+            })
+            .ok_or_else(|| {
+                crate::InstallationError::IOError(format!(
+                    "Selected {kind} runtime has no executable path; choose it again in Settings"
+                ))
+            })?;
+        if !runtime_path.is_file() {
+            return Err(crate::InstallationError::IOError(format!(
+                "Configured default runtime was not found: {}",
+                runtime_path.display()
+            )));
+        }
+        return Ok((runtime_kind, runtime_path));
+    }
+
+    let discovered = fit_launcher_runtime::discover_runtimes();
+    for preferred in [
+        fit_launcher_runtime::RuntimeKind::Wine,
+        fit_launcher_runtime::RuntimeKind::Proton,
+        fit_launcher_runtime::RuntimeKind::Umu,
+    ] {
+        if let Some(runtime) = discovered.iter().find(|runtime| runtime.kind == preferred) {
+            return Ok((
+                runtime.kind.clone(),
+                PathBuf::from(&runtime.executable_path),
+            ));
+        }
+    }
+    Err(crate::InstallationError::IOError(
+        "Windows installer detected, but no Wine, Proton, or Umu runtime was found. Select one in Settings > Installation.".to_string(),
+    ))
+}
 
 fn collect_installer_output<R: Read + Send + 'static>(
     mut reader: R,
@@ -45,17 +192,26 @@ pub struct InstallationJob {
     pub cancel_emitter: CancellationToken,
     pub game: Game,
     pub path: PathBuf,
+    /// Canonical installer selected from the download manager's recorded file
+    /// list. This avoids assuming that every torrent stores setup.exe directly
+    /// in `path`.
+    pub setup_path: Option<PathBuf>,
+    pub runtime_override_kind: Option<String>,
+    pub runtime_override_path: Option<PathBuf>,
 }
 
 impl InstallationJob {
-    fn find_portable_executable(&self) -> Option<PathBuf> {
-        let mut stack = vec![(self.path.clone(), 0_u8)];
+    fn find_portable_executable_in(directory: &std::path::Path) -> Option<PathBuf> {
+        let mut stack = vec![(directory.to_path_buf(), 0_u8)];
         let mut candidates = Vec::new();
         while let Some((directory, depth)) = stack.pop() {
             if depth > 3 {
                 continue;
             }
-            for entry in std::fs::read_dir(directory).ok()?.flatten() {
+            let Ok(entries) = std::fs::read_dir(directory) else {
+                continue;
+            };
+            for entry in entries.flatten() {
                 let path = entry.path();
                 if path.is_dir() {
                     stack.push((path, depth + 1));
@@ -133,6 +289,14 @@ impl InstallationJob {
     }
 
     pub fn setup_executable_path(&self) -> PathBuf {
+        if let Some(setup_path) = self
+            .setup_path
+            .as_ref()
+            .filter(|setup_path| setup_path.is_file())
+        {
+            return setup_path.clone();
+        }
+
         let mut setup_executable_path = self.path.join("setup.exe");
 
         for fixed in ["setup-fixed-ost.exe", "setup-FIXED.exe"] {
@@ -151,9 +315,15 @@ impl InstallationJob {
         app_handle: tauri::AppHandle,
         id: Uuid,
     ) -> Result<(), crate::InstallationError> {
+        let settings = fit_launcher_config::commands::get_installation_settings();
+        let preparation_source = self
+            .setup_path
+            .as_deref()
+            .and_then(std::path::Path::parent)
+            .unwrap_or(&self.path);
         let prepared_plan = prepare_installation(&InstallationRequest {
-            source_path: self.path.to_string_lossy().into_owned(),
-            destination_path: None,
+            source_path: preparation_source.to_string_lossy().into_owned(),
+            destination_path: settings.game_install_directory.clone(),
             prefix_path: None,
         })
         .map_err(|error| InstallationError::IOError(error.to_string()))?;
@@ -171,21 +341,22 @@ impl InstallationJob {
 
             use crate::controller_client::{ControllerCommand, ControllerEvent, InstallOptions};
             use crate::controller_manager::{ControllerManager, QueuedInstallJob};
-            use fit_launcher_config::commands::get_installation_settings;
-
             let setup_path = self.setup_executable_path();
             info!("Setup path: {}", setup_path.display());
 
             // Install path: user's install folder (parent of download folder) + game slug
             // Download folder is UUID to avoid unicode issues, but install folder uses slug
-            let slug = extract_slug(&self.game.href);
-            let install_folder = self.path.parent().unwrap_or(&self.path);
-            let install_path = install_folder.join(&slug).to_string_lossy().to_string();
+            let slug = installer_game_slug(&self.game);
+            let install_path = installer_install_path(
+                &self.path,
+                &self.game,
+                settings.game_install_directory.as_deref(),
+            )
+            .to_string_lossy()
+            .into_owned();
 
             info!("Install path: {}", install_path);
 
-            // Get installation settings
-            let settings = get_installation_settings();
             let options = InstallOptions {
                 two_gb_limit: settings.two_gb_limit,
             };
@@ -442,21 +613,49 @@ impl InstallationJob {
 
             let job_id = id.to_string();
             let cancel_token = self.cancel_emitter.clone();
+
+            let install_path = prepared_plan
+                .installer_path
+                .as_deref()
+                .map(|_| {
+                    installer_install_path(
+                        &self.path,
+                        &self.game,
+                        settings.game_install_directory.as_deref(),
+                    )
+                })
+                .unwrap_or_else(|| self.path.clone());
+
+            let runtime_override = self
+                .runtime_override_kind
+                .as_deref()
+                .zip(self.runtime_override_path.as_deref());
+            let selected_runtime = prepared_plan
+                .installer_path
+                .as_deref()
+                .map(|_| selected_installer_runtime(&settings, runtime_override))
+                .transpose()?;
+
             let _ = app_handle.emit(
                 "setup::hook::started",
-                serde_json::json!({ "id": job_id, "success": true }),
+                serde_json::json!({
+                    "id": job_id,
+                    "download_id": self.download_id.map(|download_id| download_id.to_string()),
+                    "download_path": self.path.to_string_lossy(),
+                    "setup_path": prepared_plan.installer_path.clone(),
+                    "install_path": install_path.to_string_lossy(),
+                    "runtime_kind": selected_runtime.as_ref().map(|(kind, _)| format!("{kind:?}")),
+                    "runtime_path": selected_runtime.as_ref().map(|(_, path)| path.to_string_lossy().into_owned()),
+                    "success": true
+                }),
             );
 
             if let Some(installer) = prepared_plan.installer_path.as_deref().map(PathBuf::from) {
-                let wine = fit_launcher_runtime::discover_runtimes()
-                    .into_iter()
-                    .find(|runtime| runtime.kind == fit_launcher_runtime::RuntimeKind::Wine)
-                    .ok_or_else(|| {
-                        InstallationError::IOError(
-                            "Windows installer detected, but Wine was not found on PATH"
-                                .to_string(),
-                        )
-                    })?;
+                let (runtime_kind, runtime_path) = selected_runtime.clone().ok_or_else(|| {
+                    InstallationError::IOError(
+                        "Installer runtime selection was unexpectedly empty".to_string(),
+                    )
+                })?;
                 let prefix = fit_launcher_runtime::default_prefix_path(&id.to_string())
                     .ok_or_else(|| {
                         InstallationError::IOError(
@@ -465,11 +664,14 @@ impl InstallationJob {
                     })?;
                 fit_launcher_runtime::initialize_prefix(&prefix)
                     .map_err(|error| InstallationError::IOError(error.to_string()))?;
+                std::fs::create_dir_all(&install_path)
+                    .map_err(|error| InstallationError::IOError(error.to_string()))?;
                 let profile = fit_launcher_runtime::LaunchProfile {
                     executable_path: installer.to_string_lossy().into_owned(),
-                    runtime: fit_launcher_runtime::RuntimeKind::Wine,
-                    runtime_path: Some(wine.executable_path),
+                    runtime: runtime_kind,
+                    runtime_path: Some(runtime_path.to_string_lossy().into_owned()),
                     prefix_path: Some(prefix.to_string_lossy().into_owned()),
+                    arguments: vec![format!("/DIR={}", host_path_to_wine_path(&install_path))],
                     working_directory: installer
                         .parent()
                         .map(|path| path.to_string_lossy().into_owned()),
@@ -532,7 +734,7 @@ impl InstallationJob {
                 .candidate_paths
                 .first()
                 .map(PathBuf::from)
-                .or_else(|| self.find_portable_executable())
+                .or_else(|| Self::find_portable_executable_in(&install_path))
                 .ok_or_else(|| {
                     InstallationError::IOError(
                         "Archive extracted, but no game executable was found".to_string(),
@@ -545,8 +747,13 @@ impl InstallationJob {
                 "setup::hook::stopped",
                 serde_json::json!({
                     "id": id.to_string(),
+                    "download_id": self.download_id.map(|download_id| download_id.to_string()),
+                    "download_path": self.path.to_string_lossy(),
                     "success": true,
-                    "install_path": self.path.to_string_lossy()
+                    "install_path": install_path.to_string_lossy(),
+                    "executable_path": executable_path,
+                    "runtime_kind": selected_runtime.as_ref().map(|(kind, _)| format!("{kind:?}")),
+                    "runtime_path": selected_runtime.as_ref().map(|(_, path)| path.to_string_lossy().into_owned())
                 }),
             );
             Ok(())

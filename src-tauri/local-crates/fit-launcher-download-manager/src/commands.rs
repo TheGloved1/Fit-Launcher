@@ -7,12 +7,76 @@ use fit_launcher_ui_automation::{
     InstallationError, api::InstallationManager, errors::ExtractError, extract_archive,
 };
 use specta::specta;
-use std::{collections::HashMap, path::PathBuf, sync::Arc};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 use tauri::State;
 #[cfg(windows)]
 use tracing::error;
 use tracing::info;
 use uuid::Uuid;
+
+const SETUP_EXECUTABLE_NAMES: [&str; 3] = ["setup.exe", "setup-fixed-ost.exe", "setup-FIXED.exe"];
+
+fn is_setup_executable(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            SETUP_EXECUTABLE_NAMES
+                .iter()
+                .any(|candidate| name.eq_ignore_ascii_case(candidate))
+        })
+}
+
+fn find_setup_in(directory: &Path) -> Option<PathBuf> {
+    let mut stack = vec![(directory.to_path_buf(), 0_u8)];
+    while let Some((directory, depth)) = stack.pop() {
+        if depth > 4 {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push((path, depth + 1));
+            } else if is_setup_executable(&path) {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+/// Resolve setup only from files owned by this download. Canonicalization keeps
+/// a stale or malicious aria2 path from selecting an executable outside the
+/// configured download root.
+fn resolve_job_setup(job: &Job) -> Option<PathBuf> {
+    let root = job.metadata.target_path.canonicalize().ok()?;
+    let mut candidates = Vec::new();
+    if let Some(setup) = find_setup_in(&job.job_path) {
+        candidates.push(setup);
+    }
+    if let Some(status) = &job.status {
+        candidates.extend(
+            status
+                .per_file
+                .values()
+                .flat_map(|file_status| &file_status.files)
+                .filter(|file| file.selected)
+                .map(|file| PathBuf::from(&file.path))
+                .filter(|path| is_setup_executable(path)),
+        );
+    }
+
+    candidates.into_iter().find_map(|candidate| {
+        let resolved = candidate.canonicalize().ok()?;
+        (resolved.is_file() && resolved.starts_with(&root)).then_some(resolved)
+    })
+}
 
 #[tauri::command]
 #[specta]
@@ -27,10 +91,11 @@ pub async fn dm_add_ddl_job(
     files: Vec<DirectLink>,
     target: String,
     game: Game,
+    installer_runtime: Option<InstallerRuntimeOverride>,
 ) -> Result<JobId, String> {
     let path = std::path::PathBuf::from(target);
     let job_id = dm
-        .add_ddl_job(files, path, game)
+        .add_ddl_job(files, path, game, installer_runtime)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -57,10 +122,11 @@ pub async fn dm_add_torrent_job(
     files_list: Vec<usize>,
     target: String,
     game: Game,
+    installer_runtime: Option<InstallerRuntimeOverride>,
 ) -> Result<JobId, String> {
     let path = std::path::PathBuf::from(target);
     let job_id = dm
-        .add_torrent_job(magnet, files_list, path, game)
+        .add_torrent_job(magnet, files_list, path, game, installer_runtime)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -93,8 +159,14 @@ pub async fn dm_resume(dm: State<'_, Arc<DownloadManager>>, job_id: String) -> R
 
 #[tauri::command]
 #[specta]
-pub async fn dm_remove(dm: State<'_, Arc<DownloadManager>>, job_id: String) -> Result<(), String> {
-    dm.remove(&job_id).await.map_err(|e| e.to_string())
+pub async fn dm_remove(
+    dm: State<'_, Arc<DownloadManager>>,
+    job_id: String,
+    delete_files: bool,
+) -> Result<(), String> {
+    dm.remove(&job_id, delete_files)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -122,19 +194,30 @@ pub async fn dm_run_automate_setup_install(
     );
     // Parse the download ID if valid UUID, otherwise None (though it should be valid for our downloads)
     let download_id = Uuid::parse_str(&job.id).ok();
-    let id = state.create_job(job.game, job.job_path, download_id).await;
+    let setup_path = resolve_job_setup(&job).ok_or_else(|| {
+        InstallationError::IOError(format!(
+            "Setup executable was not found in the downloaded files for {}",
+            job.metadata.game_title
+        ))
+    })?;
+    let id = state
+        .create_job(
+            job.game,
+            job.job_path,
+            download_id,
+            Some(setup_path),
+            job.installer_runtime
+                .map(|runtime| (runtime.kind, PathBuf::from(runtime.executable_path))),
+        )
+        .await;
 
-    // Get the job data we need before spawning
-    // This avoids Send issues by extracting Send-safe data first
     let manager = state.inner().clone();
 
-    // Use spawn_blocking because the installer uses Windows-specific blocking I/O
-    // that contains raw pointers (HANDLE) which aren't Send
-    tokio::task::spawn_blocking(move || {
-        let rt = tokio::runtime::Handle::current();
-        rt.block_on(async move {
-            manager.start_job(id, app_handle).await;
-        });
+    // The Linux installer path is async and moves its process waits into its
+    // own blocking workers. Schedule it directly on Tauri's runtime instead
+    // of entering a Tokio runtime from a blocking thread.
+    tauri::async_runtime::spawn(async move {
+        manager.start_job(id, app_handle).await;
     });
 
     Ok(id)
@@ -144,13 +227,14 @@ pub async fn dm_run_automate_setup_install(
 #[specta]
 pub async fn dm_clean_job(
     state: tauri::State<'_, InstallationManager>,
-    dm: State<'_, Arc<DownloadManager>>,
-    job_id: String,
+    _dm: State<'_, Arc<DownloadManager>>,
+    _job_id: String,
     installation_id: Uuid,
 ) -> Result<(), InstallationError> {
-    dm.remove(&job_id).await.map_err(|e| e.to_string()).unwrap();
-    //todo: bbetter error handling
-    state.clean_job(installation_id).await;
+    // Download removal/cleanup is an explicit frontend policy. This command
+    // only releases the completed installation job; previously it deleted the
+    // download even when auto-clean was disabled.
+    state.remove(installation_id).await;
 
     Ok(())
 }
@@ -203,19 +287,55 @@ pub async fn dm_extract_and_install(
 
     // Parse the download ID if valid UUID
     let download_id = Uuid::parse_str(&job.id).ok();
+    let setup_path = resolve_job_setup(&job).ok_or_else(|| {
+        InstallationError::IOError(format!(
+            "Setup executable was not found after extracting {}",
+            job.metadata.game_title
+        ))
+    })?;
     let id = manager
-        .create_job(job.game, job.job_path.clone(), download_id)
+        .create_job(
+            job.game,
+            job.job_path.clone(),
+            download_id,
+            Some(setup_path),
+            job.installer_runtime
+                .map(|runtime| (runtime.kind, PathBuf::from(runtime.executable_path))),
+        )
         .await;
 
-    // Use spawn_blocking because the installer uses Windows-specific blocking I/O
-    // that contains raw pointers (HANDLE) which aren't Send
     let manager_clone = manager.inner().clone();
-    tokio::task::spawn_blocking(move || {
-        let rt = tokio::runtime::Handle::current();
-        rt.block_on(async move {
-            manager_clone.start_job(id, app_handle).await;
-        });
+    tauri::async_runtime::spawn(async move {
+        manager_clone.start_job(id, app_handle).await;
     });
 
     Ok(id)
+}
+
+#[cfg(test)]
+mod setup_resolution_tests {
+    use super::*;
+
+    #[test]
+    fn recursively_finds_supported_setup_names() {
+        let base = std::env::temp_dir().join(format!("fit-setup-test-{}", Uuid::new_v4()));
+        let nested = base.join("Torrent Root").join("redist");
+        std::fs::create_dir_all(&nested).unwrap();
+        let expected = nested.join("Setup-FIXED.exe");
+        std::fs::write(&expected, []).unwrap();
+
+        let found = find_setup_in(&base);
+        std::fs::remove_dir_all(&base).unwrap();
+
+        assert_eq!(found, Some(expected));
+    }
+
+    #[test]
+    fn setup_name_matching_is_case_insensitive() {
+        assert!(is_setup_executable(Path::new("/downloads/SETUP.EXE")));
+        assert!(is_setup_executable(Path::new(
+            "/downloads/setup-fixed-ost.EXE"
+        )));
+        assert!(!is_setup_executable(Path::new("/downloads/game.exe")));
+    }
 }

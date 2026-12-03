@@ -21,7 +21,7 @@ use crate::{
 ///
 /// Uses ShellExecuteW to delegate to the Windows shell, which handles UAC
 /// elevation automatically if the executable requires it.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn start_executable(
     state: tauri::State<'_, RuntimeManager>,

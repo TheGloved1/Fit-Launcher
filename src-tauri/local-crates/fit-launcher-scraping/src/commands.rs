@@ -18,14 +18,14 @@ use crate::structs::Game;
 // Game Data Commands
 // ============================================================================
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn get_newly_added_games(app: AppHandle) -> Result<Vec<Game>, ScrapingError> {
     let conn = db::open_connection(&app)?;
     db::get_games_by_category(&conn, "newly_added")
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn clear_game_cache(app: AppHandle) -> Result<(), ScrapingError> {
     let conn = db::open_connection(&app)?;
@@ -34,21 +34,21 @@ pub fn clear_game_cache(app: AppHandle) -> Result<(), ScrapingError> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn get_popular_games(app: AppHandle) -> Result<Vec<Game>, ScrapingError> {
     let conn = db::open_connection(&app)?;
     db::get_games_by_category(&conn, "popular")
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn get_recently_updated_games(app: AppHandle) -> Result<Vec<Game>, ScrapingError> {
     let conn = db::open_connection(&app)?;
     db::get_games_by_category(&conn, "recently_updated")
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn get_discovery_games(app: AppHandle) -> Result<Vec<Game>, ScrapingError> {
     let conn = db::open_connection(&app)?;
@@ -57,24 +57,36 @@ pub fn get_discovery_games(app: AppHandle) -> Result<Vec<Game>, ScrapingError> {
 
 #[tauri::command]
 #[specta]
-pub fn get_singular_game_local(app: AppHandle, url: &str) -> Result<Game, ScrapingError> {
-    let started_at = Instant::now();
-    let conn = db::open_connection(&app)?;
-    let url_hash = db::hash_url(url);
+pub async fn get_singular_game_local(app: AppHandle, url: String) -> Result<Game, ScrapingError> {
+    // rusqlite is synchronous. Running it directly in an async Tauri command
+    // blocks the command/runtime thread during schema setup or SQLite locks,
+    // which can make WebKit appear frozen while opening a game.
+    tokio::task::spawn_blocking(move || {
+        let started_at = Instant::now();
+        let conn = db::open_connection(&app)?;
+        let url_hash = db::hash_url(&url);
 
-    match db::get_game_by_hash(&conn, url_hash)?.or(db::get_game_by_href(&conn, url)?) {
-        Some(game) => {
-            info!(target: "fit_launcher::game_detail", url_hash, url, elapsed_ms = started_at.elapsed().as_millis() as u64, "local game cache hit");
-            Ok(game)
+        // Keep the fallback lazy. `Option::or` evaluates its argument eagerly,
+        // so the old code performed both queries even when the hash matched.
+        let game = db::get_game_by_hash(&conn, url_hash)?;
+        let game = match game {
+            Some(game) => Some(game),
+            None => db::get_game_by_href(&conn, &url)?,
+        };
+
+        match game {
+            Some(game) => {
+                info!(target: "fit_launcher::game_detail", url_hash, url, elapsed_ms = started_at.elapsed().as_millis() as u64, "local game cache hit");
+                Ok(game)
+            }
+            None => {
+                info!(target: "fit_launcher::game_detail", url_hash, url, elapsed_ms = started_at.elapsed().as_millis() as u64, "local game cache miss");
+                Err(ScrapingError::IOError(format!("Game not found in cache: {}", url)))
+            }
         }
-        None => {
-            info!(target: "fit_launcher::game_detail", url_hash, url, elapsed_ms = started_at.elapsed().as_millis() as u64, "local game cache miss");
-            Err(ScrapingError::IOError(format!(
-                "Game not found in cache: {}",
-                url
-            )))
-        }
-    }
+    })
+    .await
+    .map_err(|error| ScrapingError::GeneralError(format!("game cache worker failed: {error}")))?
 }
 
 // ============================================================================
@@ -104,20 +116,26 @@ pub async fn get_singular_game_info(
 
     info!(target: "fit_launcher::game_detail", url_hash, url, "game detail request started");
 
-    let conn = db::open_connection(&app)?;
-
-    // Clean up expired cache entries (24 hours)
+    // All SQLite work is isolated from the async command thread. In
+    // particular, opening the connection may initialize the schema and can
+    // wait on a writer from the sitemap scraper.
     const CACHE_EXPIRY_SECS: i64 = 60 * 60 * 24;
-    if let Ok(deleted) = db::cleanup_expired_games(&conn, CACHE_EXPIRY_SECS)
-        && deleted > 0
-    {
-        info!("Cleaned up {} expired game cache entries", deleted);
-    }
+    let cache_app = app.clone();
+    let cache_url = url.clone();
+    let cache_is_fresh = tokio::task::spawn_blocking(move || -> Result<bool, ScrapingError> {
+        let conn = db::open_connection(&cache_app)?;
+        if let Ok(deleted) = db::cleanup_expired_games(&conn, CACHE_EXPIRY_SECS)
+            && deleted > 0
+        {
+            info!("Cleaned up {} expired game cache entries", deleted);
+        }
+        Ok(db::is_game_cache_valid(&conn, url_hash, CACHE_EXPIRY_SECS)?
+            || db::is_game_cache_valid_by_href(&conn, &cache_url, CACHE_EXPIRY_SECS)?)
+    })
+    .await
+    .map_err(|error| ScrapingError::GeneralError(format!("game cache worker failed: {error}")))??;
 
-    // Check if we have a valid cached version
-    if db::is_game_cache_valid(&conn, url_hash, CACHE_EXPIRY_SECS)?
-        || db::is_game_cache_valid_by_href(&conn, &url, CACHE_EXPIRY_SECS)?
-    {
+    if cache_is_fresh {
         info!(target: "fit_launcher::game_detail", url_hash, elapsed_ms = start_time.elapsed().as_millis() as u64, "game detail cache is fresh");
         return Ok(());
     }
@@ -159,8 +177,14 @@ pub async fn get_singular_game_info(
         .collect::<Vec<_>>()
         .await;
 
-    // Write to cache
-    db::upsert_game(&conn, url_hash, &game)?;
+    // Write to cache off the async command thread as well.
+    let cache_app = app.clone();
+    tokio::task::spawn_blocking(move || {
+        let conn = db::open_connection(&cache_app)?;
+        db::upsert_game(&conn, url_hash, &game)
+    })
+    .await
+    .map_err(|error| ScrapingError::GeneralError(format!("game cache worker failed: {error}")))??;
 
     info!(target: "fit_launcher::game_detail", url_hash, elapsed_ms = start_time.elapsed().as_millis() as u64, "game data cached");
 

@@ -32,11 +32,11 @@ export function ScreenshotGallery(props: ScreenshotGalleryProps) {
         },
     );
 
-    const startCycle = () => {
-        if (props.autoPlayInterval && imageCount() > 1 && !isHovered()) {
+    const startCycle = (count = imageCount(), hovered = isHovered()) => {
+        if (props.autoPlayInterval && count > 1 && !hovered) {
             clearInterval(cycleIntervalID);
             cycleIntervalID = setInterval(() => {
-                setCurrentIndex((i) => (i + 1) % imageCount());
+                setCurrentIndex((i) => (i + 1) % count);
             }, props.autoPlayInterval);
         }
     };
@@ -93,11 +93,11 @@ export function ScreenshotGallery(props: ScreenshotGalleryProps) {
     };
 
     createEffect(
-        () => imageCount(),
-        (count) => {
-        if (count > 0) {
-            startCycle();
-        }
+        () => ({ count: imageCount(), hovered: isHovered() }),
+        ({ count, hovered }) => {
+            if (count > 0) {
+                startCycle(count, hovered);
+            }
         },
     );
 

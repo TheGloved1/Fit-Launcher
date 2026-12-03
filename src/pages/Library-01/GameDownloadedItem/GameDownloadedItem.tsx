@@ -12,6 +12,8 @@ import createAddToCollectionPopup from "../../../Pop-Ups/Basic-AddToCollection-P
 import { formatDate, formatDiskSize, formatPlayTime } from "../../../helpers/format";
 import { useNavigate } from "@solidjs/router";
 import { gameRouteId } from "../../../helpers/gameRoute";
+import { navigateToGame } from "../../../services/gameNavigation";
+import { RUNTIME_CATALOG_CHANGED_EVENT } from "../../../services/runtimeCatalog";
 
 const api = new LibraryApi();
 
@@ -31,6 +33,7 @@ export default function GameDownloadedItem(props: {
   const [hoveredGame, setHoveredGame] = createSignal<string | null>(null);
   const [expandedGame, setExpandedGame] = createSignal<string | null>(null);
   const [runtimeOptions, setRuntimeOptions] = createSignal<RuntimeInstallation[]>([]);
+  const [runtimeOptionsLoading, setRuntimeOptionsLoading] = createSignal(false);
   const navigate = useNavigate();
 
   const getLaunchProfile = (game: DownloadedGame) => game.launch_profile ?? {
@@ -47,8 +50,23 @@ export default function GameDownloadedItem(props: {
     working_directory: null,
   };
 
+  async function refreshRuntimeOptions() {
+    if (runtimeOptionsLoading()) return;
+    setRuntimeOptionsLoading(true);
+    try {
+      setRuntimeOptions(await commands.discoverRuntimeInstallations());
+    } catch (error) {
+      console.error("Failed to discover launch runtimes", error);
+    } finally {
+      setRuntimeOptionsLoading(false);
+    }
+  }
+
   onSettled(() => {
-    void commands.discoverRuntimeInstallations().then(setRuntimeOptions);
+    void refreshRuntimeOptions();
+    const handleRuntimeCatalogChanged = () => { void refreshRuntimeOptions(); };
+    window.addEventListener(RUNTIME_CATALOG_CHANGED_EVENT, handleRuntimeCatalogChanged);
+    return () => window.removeEventListener(RUNTIME_CATALOG_CHANGED_EVENT, handleRuntimeCatalogChanged);
   });
 
   const configureRuntime = async (game: DownloadedGame, selection: string) => {
@@ -78,8 +96,11 @@ export default function GameDownloadedItem(props: {
     if (!clicked()) {
       setClicked(true);
       const uuid = gameRouteId(gameHref);
-      navigate(`/game/${uuid}?href=${encodeURIComponent(gameHref)}`, {
-        state: { gameHref, gameTitle, filePath: "" }
+      const path = `/game/${uuid}?href=${encodeURIComponent(gameHref)}`;
+      navigateToGame("downloaded-game", path, () => {
+        navigate(path, {
+          state: { gameHref, gameTitle, filePath: "" }
+        });
       });
     }
   }
@@ -261,10 +282,14 @@ export default function GameDownloadedItem(props: {
                           ? "Native"
                           : `${getLaunchProfile(game).runtime}|${getLaunchProfile(game).runtime_path ?? ""}`}
                         onChange={(event) => configureRuntime(game, event.currentTarget.value)}
+                        onFocus={() => { void refreshRuntimeOptions(); }}
                         onClick={(event) => event.stopPropagation()}
                         title="Launch runtime"
                       >
                         <option value="Native">Native Linux</option>
+                        <Show when={runtimeOptionsLoading()}>
+                          <option disabled>Refreshing runtimes…</option>
+                        </Show>
                         <For each={runtimeOptions().filter((runtime) => runtime.available)}>{(runtime) => (
                           <option value={`${runtime.kind}|${runtime.executable_path}`}>
                             {runtime.name}{runtime.version ? ` (${runtime.version})` : ""}

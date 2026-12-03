@@ -185,6 +185,24 @@
 }
 
 @layer components {
+  .runtime-default-select {
+    appearance: none;
+    -webkit-appearance: none;
+    background-color: var(--color-popup-background) !important;
+    color: var(--color-text) !important;
+    color-scheme: dark;
+  }
+
+  .runtime-default-select option {
+    background-color: var(--color-popup-background) !important;
+    color: var(--color-text) !important;
+  }
+
+  :root[data-theme="desert-light-beige"] .runtime-default-select,
+  :root[data-theme="gnome-light"] .runtime-default-select {
+    color-scheme: light;
+  }
+
   .text-categories {
     font-family: var(--font-mulish-variable);
     line-height: normal;

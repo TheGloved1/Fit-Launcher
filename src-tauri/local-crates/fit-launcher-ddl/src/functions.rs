@@ -9,12 +9,7 @@ pub(crate) async fn get_all_download_links(url: String) -> Result<Vec<String>, B
         .get(&url)
         .send()
         .await
-        .map_err(|e| {
-            eprintln!("Failed to get response from URL: {}", url);
-            eprintln!("Error is: {e}");
-            ScrapingError::ReqwestError(e.to_string())
-        })
-        .expect("Error getting response from URL, please check the logs.");
+        .map_err(|e| ScrapingError::ReqwestError(e.to_string()))?;
 
     if !response.status().is_success() {
         eprintln!(
@@ -30,11 +25,7 @@ pub(crate) async fn get_all_download_links(url: String) -> Result<Vec<String>, B
     let body = response
         .text()
         .await
-        .map_err(|e| {
-            eprintln!("Failed to get a body from URL: {}", url);
-            ScrapingError::ReqwestError(e.to_string())
-        })
-        .unwrap();
+        .map_err(|e| ScrapingError::ReqwestError(e.to_string()))?;
 
     let html_document = scraper::Html::parse_document(&body);
     let a_selector = scraper::Selector::parse("a").unwrap();

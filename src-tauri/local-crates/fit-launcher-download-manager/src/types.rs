@@ -85,6 +85,8 @@ pub struct FileStatus {
     pub upload_speed: u64,
     pub files: Vec<File>,
     pub info_hash: Option<String>,
+    pub error_code: Option<String>,
+    pub error_message: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, Type)]
@@ -121,6 +123,16 @@ pub struct DdlJob {
     pub files: Vec<DirectLink>,
 }
 
+/// Optional runtime selected for the installer associated with this download.
+/// Strings are used deliberately at this boundary so the download manager can
+/// persist the selection without depending on the runtime launcher crate's
+/// process-specific types.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq, Eq)]
+pub struct InstallerRuntimeOverride {
+    pub kind: String,
+    pub executable_path: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct Job {
     pub id: JobId,
@@ -138,6 +150,11 @@ pub struct Job {
 
     pub state: DownloadState,
     pub status: Option<AggregatedStatus>,
+
+    /// Runtime to use when this completed download is handed to the setup
+    /// installer. `None` means resolve the global default at install time.
+    #[serde(default)]
+    pub installer_runtime: Option<InstallerRuntimeOverride>,
 }
 
 impl Job {
@@ -146,6 +163,7 @@ impl Job {
         target_path: PathBuf,
         game: Game,
         job_path: PathBuf,
+        installer_runtime: Option<InstallerRuntimeOverride>,
     ) -> Self {
         let now = Utc::now();
 
@@ -167,6 +185,7 @@ impl Job {
 
             state: DownloadState::Waiting,
             status: None,
+            installer_runtime,
         }
     }
 
@@ -180,6 +199,7 @@ impl Job {
         job_path: PathBuf,
         torrent_files: Vec<FileInfo>,
         game: Game,
+        installer_runtime: Option<InstallerRuntimeOverride>,
     ) -> Self {
         let now = Utc::now();
 
@@ -207,6 +227,7 @@ impl Job {
 
             state: DownloadState::Waiting,
             status: None,
+            installer_runtime,
         }
     }
 }

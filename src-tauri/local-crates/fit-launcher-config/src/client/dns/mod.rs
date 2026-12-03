@@ -18,6 +18,14 @@ use tokio::sync::RwLock;
 use tracing::error;
 use tracing::info;
 
+/// User agent shared by the hoster verification webview and the HTTP client.
+///
+/// Cloudflare clearance cookies can be bound to the user agent that completed
+/// the challenge. Keep reqwest aligned with the actual WebKitGTK identity
+/// rather than spoofing Chrome, because Cloudflare validates the browser
+/// fingerprint again when the challenge reloads.
+pub const HOSTER_CHALLENGE_USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/60.5 Safari/605.1.15";
+
 #[derive(Serialize, Deserialize, Debug, Clone, Type)]
 pub struct FitLauncherDnsConfig {
     pub system_conf: bool,
@@ -105,8 +113,21 @@ pub fn build_dns_client() -> Client {
 
     let cookie_jar = Arc::new(Jar::default());
     if let Ok(cookies) = Cookies::load_cookies() {
-        let url = "https://fitgirl-repacks.site".parse().unwrap();
-        cookie_jar.add_cookie_str(&cookies.to_header(), &url);
+        // Cookies must be inserted against their own domain. Inserting the
+        // whole cookie header against fitgirl-repacks.site prevents browser-
+        // earned hoster cookies (Cloudflare/FuckingFast) from being sent to
+        // the hoster during direct-link extraction.
+        for cookie in cookies.0 {
+            let domain = cookie
+                .domain
+                .as_deref()
+                .unwrap_or("fitgirl-repacks.site")
+                .trim_start_matches('.');
+            let Ok(url) = format!("https://{domain}").parse() else {
+                continue;
+            };
+            cookie_jar.add_cookie_str(&format!("{}={}", cookie.name, cookie.value), &url);
+        }
     }
 
     // * Important : The pool_max_idle_per_host should never be greater than 0 due to the "runtime dropped the dispatch task" error that can happen when running awaiting task into multiple streams.
@@ -117,7 +138,11 @@ pub fn build_dns_client() -> Client {
         .http1_only()
         .gzip(true)
         .brotli(true)
-        .user_agent("curl/8.11.0")
+        // Keep reqwest's identity aligned with the WebKit window used to
+        // solve hoster challenges. Cloudflare clearance cookies can be bound
+        // to the user-agent that solved the challenge; advertising curl here
+        // makes a valid browser cookie unusable on the retry.
+        .user_agent(HOSTER_CHALLENGE_USER_AGENT)
         .default_headers(headers)
         .cookie_provider(cookie_jar)
         .pool_max_idle_per_host(0);

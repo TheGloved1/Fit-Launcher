@@ -1,4 +1,5 @@
 import { commands, Result, CacheError } from "../bindings";
+import { logDebug } from "../helpers/debug";
 
 const cachedDownloadImage = commands.cachedDownloadImage;
 
@@ -53,6 +54,8 @@ function runQueue() {
   }
 
   active++;
+  const startedAt = performance.now();
+  let outcome = "ok";
   console.debug(
     "[ImageQueue][RUN]",
     "active:",
@@ -69,11 +72,21 @@ function runQueue() {
       task.resolve(v);
     })
     .catch((e) => {
+      outcome = "error";
       task.reject(e);
     })
     .finally(() => {
+      const elapsedMs = Math.round(performance.now() - startedAt);
       active--;
       bySrc.delete(task.src);
+      if (elapsedMs >= 500) {
+        logDebug("image-queue", "slow image task settled", {
+          active,
+          elapsedMs,
+          outcome,
+          queued: queue.length,
+        });
+      }
       runQueue();
     });
 }

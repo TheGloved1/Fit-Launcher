@@ -8,6 +8,7 @@ import {
   Game,
   GlobalStat,
   Job,
+  InstallerRuntimeOverride,
   Result,
   TorrentApiError,
 } from "../../bindings";
@@ -35,6 +36,20 @@ export class GlobalDownloadManager {
   private unlistenRemoved: UnlistenFn | null = null;
   private unlistenCompleted: UnlistenFn | null = null;
 
+  private notifyUpdated(job: Job) {
+    this.updatedCbs.forEach((cb) => {
+      try {
+        cb(job);
+      } catch (err) {
+        console.error("Error in job updated callback:", err);
+        // A failed subscriber must not throw again for every progress tick.
+        // This also makes Vite recovery deterministic if an older module
+        // instance left an incompatible callback behind.
+        this.updatedCbs.delete(cb);
+      }
+    });
+  }
+
   private flushUpdates() {
     this.flushScheduled = false;
     this.flushTimer = null;
@@ -42,13 +57,7 @@ export class GlobalDownloadManager {
     for (const [id, job] of this.pendingUpdates) {
       this.jobs.set(id, job);
 
-      this.updatedCbs.forEach((cb) => {
-        try {
-          cb(job);
-        } catch (err) {
-          console.error("Error in job updated callback:", err);
-        }
-      });
+      this.notifyUpdated(job);
     }
 
     this.pendingUpdates.clear();
@@ -101,6 +110,7 @@ export class GlobalDownloadManager {
             cb(id);
           } catch (err) {
             console.error("Error in job removed callback:", err);
+            this.removedCbs.delete(cb);
           }
         });
       });
@@ -119,6 +129,7 @@ export class GlobalDownloadManager {
             cb(job);
           } catch (err) {
             console.error("Error in job completed callback:", err);
+            this.completedCbs.delete(cb);
           }
         });
 
@@ -139,6 +150,10 @@ export class GlobalDownloadManager {
             if (j.state === "complete") {
               this.completedJobIds.add(j.id);
             }
+            // Solid mounts before optional download-manager restoration so
+            // the first paint is never blocked. Publish restored rows through
+            // the normal update channel once they arrive.
+            this.notifyUpdated(j);
           }
         }
         this.cleanupCompletedJobs();
@@ -207,10 +222,11 @@ export class GlobalDownloadManager {
   async addDdl(
     files: DirectLink[],
     target: string,
-    game: Game
+    game: Game,
+    installerRuntime: InstallerRuntimeOverride | null = null,
   ): Promise<Result<string, string>> {
     try {
-      return await commands.dmAddDdlJob(files, target, game);
+      return await commands.dmAddDdlJob(files, target, game, installerRuntime);
     } catch (e) {
       return {
         error: e instanceof Error ? e.message : (e as any),
@@ -223,10 +239,11 @@ export class GlobalDownloadManager {
     magnet: string,
     filesList: number[],
     target: string,
-    game: Game
+    game: Game,
+    installerRuntime: InstallerRuntimeOverride | null = null,
   ): Promise<Result<string, string>> {
     try {
-      return await commands.dmAddTorrentJob(magnet, filesList, target, game);
+      return await commands.dmAddTorrentJob(magnet, filesList, target, game, installerRuntime);
     } catch (e) {
       return {
         error: e instanceof Error ? e.message : (e as any),
@@ -259,9 +276,9 @@ export class GlobalDownloadManager {
     }
   }
 
-  async remove(jobId: string): Promise<Result<void, string>> {
+  async remove(jobId: string, deleteFiles = false): Promise<Result<void, string>> {
     try {
-      await commands.dmRemove(jobId);
+      await commands.dmRemove(jobId, deleteFiles);
       return { data: undefined, status: "ok" };
     } catch (e) {
       return {
@@ -319,12 +336,29 @@ export class GlobalDownloadManager {
     }
   }
 
-  async extractFuckingfastDDL(links: string[]): Promise<DirectLink[] | null> {
+  async extractFuckingfastDDL(
+    links: string[]
+  ): Promise<Result<DirectLink[], string>> {
     try {
       return await commands.extractFuckingfastDdl(links);
     } catch (error) {
       console.error("Error extracting fuckingfast DDL:", error);
-      return null;
+      return {
+        error: error instanceof Error ? error.message : String(error),
+        status: "error",
+      };
+    }
+  }
+
+  async solveFuckingfastChallenge(links: string[]): Promise<Result<DirectLink[], string>> {
+    try {
+      return await commands.solveFuckingfastChallenge(links);
+    } catch (error) {
+      console.error("Error solving fuckingfast challenge:", error);
+      return {
+        error: error instanceof Error ? error.message : String(error),
+        status: "error",
+      };
     }
   }
 

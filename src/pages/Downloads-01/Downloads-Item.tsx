@@ -1,31 +1,26 @@
-import { Component, createMemo, createSignal, Show, onSettled, Accessor, createEffect } from "solid-js";
+import { Accessor, Component, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { HardDrive, ArrowDown, ArrowUp, ChevronUp, ChevronDown, Folder, Pause, Play, Settings, Trash2, RefreshCw, AlertTriangle } from "lucide-solid";
 import { InstallationApi } from "../../api/installation/api";
 import { installerService } from "../../api/installer/api";
 import { listen } from "@tauri-apps/api/event";
+import { confirm } from "@tauri-apps/plugin-dialog";
 
 import { formatBytes, formatSpeed } from "../../helpers/format";
 import Button from "../../components/UI/Button/Button";
 import DownloadFiles from "./Download-Files";
-import { AggregatedStatus, File, Job } from "../../bindings";
+import { File, Job } from "../../bindings";
 import { DM } from "../../api/manager/api";
-import { createStore, reconcile } from "solid-js";
 import { useToast } from "../../components/Notifications/Notifications";
 
 const installationApi = new InstallationApi();
 
 const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Promise<void> }> = (props) => {
     const [filesExpanded, setFilesExpanded] = createSignal(false);
-    const [jobStatus, setJobStatus] = createSignal<AggregatedStatus | null>(null);
-    const [fileStore, setFileStore] = createStore<Record<string, File>>({});
     const [installState, setInstallState] = createSignal<"idle" | "installing" | "failed" | "success">("idle");
     const [installError, setInstallError] = createSignal<string | null>(null);
     const { notify } = useToast();
 
-  onSettled(() => {
-        const saved = localStorage.getItem(`job-${props.item().id}`);
-        if (saved) setJobStatus(JSON.parse(saved));
-
+    onSettled(() => {
         // Check initial state from installer service
         if (installerService.isInstallFailed(props.item().id)) {
             setInstallState("failed");
@@ -33,30 +28,9 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
             setInstallState("installing");
         }
 
-        const unsubUpdate = DM.onUpdated((job) => {
-            if (job.id === props.item().id) {
-                setJobStatus(job.status);
-                localStorage.setItem(`job-${job.id}`, JSON.stringify(job.status));
-            }
-        });
-
-        const unsubComplete = DM.onCompleted((job) => {
-            if (job.id === props.item().id) {
-                setJobStatus((prev) => prev && { ...prev, state: "complete" });
-                localStorage.setItem(`job-${job.id}`, JSON.stringify(jobStatus()));
-            }
-        });
-
-        const unsubRemove = DM.onRemoved((job) => {
-            if (job === props.item().id) {
-                setJobStatus(null);
-                localStorage.removeItem(`job-${job}`);
-                setFileStore(() => ({}));
-            }
-        });
-
         // Listen for installer state changes
         let unsubInstaller: (() => void) | undefined;
+        let disposed = false;
         listen<{ jobId: string; state: string; error?: string }>("installer::state::changed", (event) => {
             if (event.payload.jobId === props.item().id) {
                 const state = event.payload.state;
@@ -75,18 +49,40 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
                 }
             }
         }).then((unsub) => {
-            unsubInstaller = unsub;
+            if (disposed) unsub();
+            else unsubInstaller = unsub;
+        }).catch((error) => {
+            console.error("Failed to listen for installer state changes:", error);
         });
 
         // Return cleanup from onSettled; Solid 2 disallows calling onCleanup
         // while the settled callback itself is executing.
         return () => {
-            unsubUpdate();
-            unsubComplete();
-            unsubRemove();
+            disposed = true;
             unsubInstaller?.();
         };
     });
+
+    const jobStatus = () => props.item().status;
+
+    const gameFiles = createMemo<File[]>(() => {
+        const byPath = new Map<string, File>();
+        for (const fileStatus of Object.values(jobStatus()?.per_file ?? {})) {
+            for (const file of fileStatus?.files ?? []) {
+                const previous = byPath.get(file.path);
+                if (!previous || file.completedLength > previous.completedLength) {
+                    byPath.set(file.path, file);
+                }
+            }
+        }
+        return Array.from(byPath.values());
+    });
+
+    const requireOk = (result: Awaited<ReturnType<typeof DM.resume>>, action: string) => {
+        if (result.status === "error") {
+            throw new Error(`${action} failed: ${String(result.error)}`);
+        }
+    };
 
 
     const actionMap = {
@@ -147,7 +143,7 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
 
             switch (state) {
                 case "active":
-                    await DM.pause(id);
+                    requireOk(await DM.pause(id), "Pause");
                     break;
 
                 case "complete":
@@ -165,10 +161,11 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
                 case "waiting":
                 case "error":
                 default:
-                    await DM.resume(id);
+                    requireOk(await DM.resume(id), "Resume");
             }
         } catch (err) {
             console.error("toggleAction failed:", err);
+            notify(err instanceof Error ? err.message : "Download action failed", { type: "error" });
         } finally {
             if (props.refreshDownloads) {
                 await props.refreshDownloads();
@@ -176,32 +173,22 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
         }
     };
 
-
-    createEffect(
-      () => jobStatus(),
-      (status) => {
-        if (!status) return;
-
-        const newFiles: Record<string, File> = {};
-
-        for (const fs of Object.values(status.per_file)) {
-            for (const f of fs!.files ?? []) {
-                newFiles[f.path] = f;
-            }
-        }
-
-        setFileStore(reconcile(newFiles));
-      },
-    );
-
-
-
     async function removeDownload() {
         try {
-            await DM.remove(props.item().id);
-            await DM.saveNow();
+            const deleteFiles = await confirm(
+                "Remove this download record? Choose Delete files to also remove the downloaded files.",
+                {
+                    title: "Remove download",
+                    kind: "warning",
+                    okLabel: "Delete files",
+                    cancelLabel: "Keep files",
+                },
+            );
+            requireOk(await DM.remove(props.item().id, deleteFiles), "Remove");
+            requireOk(await DM.saveNow(), "Save");
         } catch (err) {
             console.error("removeDownload failed:", err);
+            notify(err instanceof Error ? err.message : "Could not remove download", { type: "error" });
         } finally {
             if (props.refreshDownloads) await props.refreshDownloads();
         }
@@ -220,10 +207,13 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
         }
     }
 
-    const ddlTotalSize = () =>
-        props.item().source === "Ddl"
+    const ddlTotalSize = () => {
+        const reportedTotal = jobStatus()?.total_length ?? 0;
+        if (reportedTotal > 0) return reportedTotal;
+        return props.item().source === "Ddl"
             ? props.item().ddl!.files.reduce((acc, f) => acc + f.size, 0)
-            : jobStatus()?.total_length ?? 0;
+            : 0;
+    };
 
     const completedLength = () => jobStatus()?.completed_length ?? 0;
 
@@ -315,6 +305,17 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
                                         </span>
                                     ) : installState() === "installing" ? (
                                         <span class="text-accent">Installing...</span>
+                                    ) : props.item().state === "error" ? (
+                                        <span
+                                            class="flex items-center gap-1 text-red-400 font-medium cursor-help"
+                                            title={Object.values(jobStatus()?.per_file ?? {})
+                                                .map((file) => file?.error_message)
+                                                .filter(Boolean)
+                                                .join("\n") || "The download service reported an error"}
+                                        >
+                                            <AlertTriangle class="w-3 h-3" />
+                                            <span>Download failed</span>
+                                        </span>
                                     ) : props.item().state === "complete" ? (
                                         "Completed"
                                     ) : props.item() ? (
@@ -323,7 +324,7 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
                                         "Waiting..."
                                     )}
                                 </span>
-                                <span class="font-medium text-text">{props.item().source === "Ddl" ? progressPercentage() : jobStatus()?.progress_percentage.toFixed(1)}%</span>
+                                <span class="font-medium text-text">{props.item().source === "Ddl" ? progressPercentage() : (jobStatus()?.progress_percentage ?? 0).toFixed(1)}%</span>
                             </div>
                             <div class="w-full h-2 bg-secondary-20/30 rounded-full overflow-hidden">
                                 <div
@@ -333,7 +334,7 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
                                             ? "bg-gradient-to-r from-accent to-primary/80 animate-pulse"
                                             : "bg-gradient-to-r from-accent to-primary/80"
                                         }`}
-                                    style={{ width: `${props.item().source === "Ddl" ? progressPercentage() : jobStatus()?.progress_percentage.toFixed(1)}%` }}
+                                    style={{ width: `${props.item().source === "Ddl" ? progressPercentage() : (jobStatus()?.progress_percentage ?? 0).toFixed(1)}%` }}
                                 />
                             </div>
                         </div>
@@ -374,22 +375,19 @@ const DownloadItem: Component<{ item: Accessor<Job>; refreshDownloads?: () => Pr
                 </div>
             </div>
 
-            <Show when={!!Object.values(fileStore).length}>
+            <div
+                class={`overflow-scroll no-scrollbar transition-all duration-300 ease-in-out ${filesExpanded() ? "max-h-[500px] opacity-100" : "max-h-0 opacity-0"
+                    }`}
+            >
+                <div class="space-y-3">
+                    <h4 class="text-sm font-medium text-muted/80 flex items-center gap-2 px-4 pt-4">
+                        <Folder class="w-4 h-4" />
+                        Downloading Files
+                    </h4>
 
-                <div
-                    class={`overflow-scroll no-scrollbar transition-all duration-300 ease-in-out ${filesExpanded() ? "max-h-[500px] opacity-100" : "max-h-0 opacity-0"
-                        }`}
-                >
-                    <div class="space-y-3">
-                        <h4 class="text-sm font-medium text-muted/80 flex items-center gap-2 px-4 pt-4">
-                            <Folder class="w-4 h-4" />
-                            Downloading Files
-                        </h4>
-
-                        <DownloadFiles gameFiles={fileStore} />
-                    </div>
+                    <DownloadFiles gameFiles={gameFiles} />
                 </div>
-            </Show>
+            </div>
         </div>
     );
 };

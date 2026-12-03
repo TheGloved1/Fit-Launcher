@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, For, Show, createMemo } from 'solid-js';
+import { createSignal, For, Show, createMemo } from 'solid-js';
 import { onSettledAsync } from '../../lib/solidCompat';
 import { listen, UnlistenFn } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
@@ -117,9 +117,9 @@ export default function InstallQueueStatus() {
             })
         );
 
-        onCleanup(() => {
+        return () => {
             unlisteners.forEach((unlisten) => unlisten());
-        });
+        };
     });
 
     return (

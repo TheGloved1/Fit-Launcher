@@ -7,6 +7,7 @@ import LoadingPage from '../../../LoadingPage-01/LoadingPage';
 import { useGamehub } from '../../GamehubContext';
 import LazyImage from '../../../../components/LazyImage/LazyImage';
 import { extractCompany, extractLanguage, parseGameSize, formatBytesToSize } from '../../../../helpers/gameFilters';
+import { navigateToGame } from '../../../../services/gameNavigation';
 
 export default function PopularGames() {
   const { popular, loading } = useGamehub();
@@ -53,7 +54,10 @@ export default function PopularGames() {
     const game = current();
     if (!game) return;
     const uuid = gameRouteId(game.href);
-    navigate(`/game/${uuid}?href=${encodeURIComponent(game.href)}`, { state: { gameHref: game.href, gameTitle: game.title } });
+    const path = `/game/${uuid}?href=${encodeURIComponent(game.href)}`;
+    navigateToGame("popular-game", path, () => {
+      navigate(path, { state: { gameHref: game.href, gameTitle: game.title } });
+    });
   };
 
   const prev = () => setSelected(i => (i - 1 + popular().length) % popular().length);

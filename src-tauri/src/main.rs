@@ -13,8 +13,7 @@ pub use crate::game_info::*;
 pub use crate::image_colors::*;
 pub use crate::utils::*;
 
-#[tokio::main]
-async fn main() {
+fn main() {
     // WebKitGTK's bundled ATK bridge can crash while registering with a host
     // accessibility bus on some Linux desktop sessions. AppImages bundle the
     // bridge, so let GTK use the host's accessibility configuration instead.
@@ -31,7 +30,7 @@ async fn main() {
         .find(|args| args[0] == "--launch-game")
         .map(|args| args[1].clone())
     {
-        let exit_code = match launch_game_from_wrapper(&game_id).await {
+        let exit_code = match launch_game_from_wrapper_sync(&game_id) {
             Ok(exit) if exit.success => exit.code.unwrap_or(0),
             Ok(exit) => exit.code.filter(|code| *code != 0).unwrap_or(1),
             Err(error) => {
@@ -44,9 +43,24 @@ async fn main() {
 
     warn!("Starting application (bootstrap)");
 
-    if let Err(e) = start_app().await {
+    if let Err(e) = start_app() {
         eprintln!("Failed to start application: {:#?}", e);
     }
+}
+
+/// The Steam wrapper is a CLI-only path and runs before GTK is initialized.
+/// Keep its short-lived Tokio runtime entirely outside the Tauri event loop.
+fn launch_game_from_wrapper_sync(
+    game_id: &str,
+) -> Result<fit_launcher_runtime::ProcessExit, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| format!("Failed to create wrapper runtime: {error}"))?;
+
+    let result = runtime.block_on(launch_game_from_wrapper(game_id));
+    drop(runtime);
+    result
 }
 
 async fn launch_game_from_wrapper(

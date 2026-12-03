@@ -37,6 +37,17 @@ async cachedDownloadImage(imageUrl: string) : Promise<Result<string, CacheError>
     else return { error: e  as any, status: "error" };
 }
 },
+async cancelProtonRelease(repository: string, releaseTag: string) : Promise<Result<null, string>> {
+    try {
+    return { data: await TAURI_INVOKE("cancel_proton_release", { releaseTag, repository }), status: "ok" };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { error: e  as any, status: "error" };
+}
+},
+async catalogStartupProgress() : Promise<CatalogStartupProgress> {
+    return await TAURI_INVOKE("catalog_startup_progress");
+},
 async changeDnsSettings(settings: FitLauncherDnsConfig) : Promise<Result<null, SettingsConfigurationError>> {
     try {
     return { data: await TAURI_INVOKE("change_dns_settings", { settings }), status: "ok" };
@@ -93,11 +104,6 @@ async clearGameCache() : Promise<Result<null, ScrapingError>> {
     else return { error: e  as any, status: "error" };
 }
 },
-/**
- * Clean all cache and try to delete files
- * 
- * This will not wait for real deletion
- */
 async clearImageCache() : Promise<Result<null, CacheError>> {
     try {
     return { data: await TAURI_INVOKE("clear_image_cache"), status: "ok" };
@@ -221,9 +227,6 @@ async debridGetDownloadLink(provider: DebridProvider, torrentId: string, file: D
     else return { error: e  as any, status: "error" };
 }
 },
-/**
- * RD may return fewer links than files (archives)
- */
 async debridGetDownloadLinks(provider: DebridProvider, torrentId: string, files: DebridFile[]) : Promise<Result<DebridDirectLink[], DebridError>> {
     try {
     return { data: await TAURI_INVOKE("debrid_get_download_links", { files, provider, torrentId }), status: "ok" };
@@ -276,17 +279,17 @@ async discoverRuntimeInstallations() : Promise<RuntimeInstallation[]> {
 async discoverSteamInstallations() : Promise<SteamInstallation[]> {
     return await TAURI_INVOKE("discover_steam_installations");
 },
-async dmAddDdlJob(files: DirectLink[], target: string, game: Game) : Promise<Result<string, string>> {
+async dmAddDdlJob(files: DirectLink[], target: string, game: Game, installerRuntime: InstallerRuntimeOverride | null) : Promise<Result<string, string>> {
     try {
-    return { data: await TAURI_INVOKE("dm_add_ddl_job", { files, game, target }), status: "ok" };
+    return { data: await TAURI_INVOKE("dm_add_ddl_job", { files, game, installerRuntime, target }), status: "ok" };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { error: e  as any, status: "error" };
 }
 },
-async dmAddTorrentJob(magnet: string, filesList: number[], target: string, game: Game) : Promise<Result<string, string>> {
+async dmAddTorrentJob(magnet: string, filesList: number[], target: string, game: Game, installerRuntime: InstallerRuntimeOverride | null) : Promise<Result<string, string>> {
     try {
-    return { data: await TAURI_INVOKE("dm_add_torrent_job", { filesList, game, magnet, target }), status: "ok" };
+    return { data: await TAURI_INVOKE("dm_add_torrent_job", { filesList, game, installerRuntime, magnet, target }), status: "ok" };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { error: e  as any, status: "error" };
@@ -332,9 +335,9 @@ async dmPause(jobId: string) : Promise<Result<null, string>> {
     else return { error: e  as any, status: "error" };
 }
 },
-async dmRemove(jobId: string) : Promise<Result<null, string>> {
+async dmRemove(jobId: string, deleteFiles: boolean) : Promise<Result<null, string>> {
     try {
-    return { data: await TAURI_INVOKE("dm_remove", { jobId }), status: "ok" };
+    return { data: await TAURI_INVOKE("dm_remove", { deleteFiles, jobId }), status: "ok" };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { error: e  as any, status: "error" };
@@ -372,6 +375,14 @@ async downloadLatestProton() : Promise<Result<RuntimeInstallation, string>> {
     else return { error: e  as any, status: "error" };
 }
 },
+async downloadProtonRelease(repository: string, releaseTag: string, downloadUrl: string, archiveName: string) : Promise<Result<RuntimeInstallation, string>> {
+    try {
+    return { data: await TAURI_INVOKE("download_proton_release", { archiveName, downloadUrl, releaseTag, repository }), status: "ok" };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { error: e  as any, status: "error" };
+}
+},
 async enableSteamClientApi() : Promise<Result<null, string>> {
     try {
     return { data: await TAURI_INVOKE("enable_steam_client_api"), status: "ok" };
@@ -391,14 +402,14 @@ async exportLaunchSessions(path: string) : Promise<Result<null, string>> {
     else return { error: e  as any, status: "error" };
 }
 },
-async extractFuckingfastDdl(fuckingfastLinks: string[]) : Promise<DirectLink[]> {
-    return await TAURI_INVOKE("extract_fuckingfast_ddl", { fuckingfastLinks });
+async extractFuckingfastDdl(fuckingfastLinks: string[]) : Promise<Result<DirectLink[], string>> {
+    try {
+    return { data: await TAURI_INVOKE("extract_fuckingfast_ddl", { fuckingfastLinks }), status: "ok" };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { error: e  as any, status: "error" };
+}
 },
-/**
- * Finds the most likely game executable in a folder.
- * Excludes common non-game executables like installers, uninstallers, and tools.
- * Returns the path to the best candidate executable, or None if not found.
- */
 async findGameExecutable(folderPath: string) : Promise<string | null> {
     return await TAURI_INVOKE("find_game_executable", { folderPath });
 },
@@ -421,10 +432,6 @@ async folderExclusionCleanup(policy: ExclusionCleanupPolicy) : Promise<Result<nu
 async getCollectionList() : Promise<GameCollection[]> {
     return await TAURI_INVOKE("get_collection_list");
 },
-/**
- * TODO: this isn't workin at all btw
- * 
- */
 async getDatahosterLinks(gameLink: string, datahosterName: string) : Promise<string[] | null> {
     return await TAURI_INVOKE("get_datahoster_links", { datahosterName, gameLink });
 },
@@ -560,9 +567,6 @@ async getTorrentHash(torrent: number[]) : Promise<Result<string, string>> {
 async getUsedSpace() : Promise<number> {
     return await TAURI_INVOKE("get_used_space");
 },
-/**
- * unique 16 bytes text ID for a game URL
- */
 async hashUrl(url: string) : Promise<number> {
     return await TAURI_INVOKE("hash_url", { url });
 },
@@ -574,26 +578,6 @@ async importCookies(cookies: Cookies) : Promise<Result<null, string>> {
     else return { error: e  as any, status: "error" };
 }
 },
-/**
- * json_path: path to a json file, in the form like:
- * 
- * ```json
- * [
- * {
- * "name": "xxx",
- * "value": "xxx"
- * },
- * {
- * "name": "xxx",
- * "value": "xxx"
- * }
- * ]
- * ```
- * 
- * Extra fields are allowed.
- * 
- * Also, to make effect, an restart is required.
- */
 async importCookiesFile(jsonPath: string) : Promise<Result<null, string>> {
     try {
     return { data: await TAURI_INVOKE("import_cookies_file", { jsonPath }), status: "ok" };
@@ -651,6 +635,14 @@ async listLaunchSessions() : Promise<LaunchSession[]> {
 async listManagedSteamShortcuts() : Promise<ManagedShortcut[]> {
     return await TAURI_INVOKE("list_managed_steam_shortcuts");
 },
+async listProtonReleases(repository: string) : Promise<Result<ProtonRelease[], string>> {
+    try {
+    return { data: await TAURI_INVOKE("list_proton_releases", { repository }), status: "ok" };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { error: e  as any, status: "error" };
+}
+},
 async listRunningGameProcesses() : Promise<Result<RunningProcess[], string>> {
     try {
     return { data: await TAURI_INVOKE("list_running_game_processes"), status: "ok" };
@@ -667,11 +659,6 @@ async listTorrentFiles(magnet: string) : Promise<Result<FileInfo[], TorrentApiEr
     else return { error: e  as any, status: "error" };
 }
 },
-/**
- * Forward important frontend diagnostics into the same per-session log as
- * backend tracing. Browser console output is not available in AppImages, so
- * page-load failures must be observable from the app log itself.
- */
 async logFrontendEvent(level: string, message: string) : Promise<Result<null, string>> {
     try {
     return { data: await TAURI_INVOKE("log_frontend_event", { level, message }), status: "ok" };
@@ -790,6 +777,14 @@ async removeGameToDownload(gameTitle: string) : Promise<Result<null, string>> {
     else return { error: e  as any, status: "error" };
 }
 },
+async removeManagedRuntime(rootPath: string) : Promise<Result<null, string>> {
+    try {
+    return { data: await TAURI_INVOKE("remove_managed_runtime", { rootPath }), status: "ok" };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { error: e  as any, status: "error" };
+}
+},
 async removeManagedSteamShortcut(gameId: string) : Promise<Result<boolean, string>> {
     try {
     return { data: await TAURI_INVOKE("remove_managed_steam_shortcut", { gameId }), status: "ok" };
@@ -830,10 +825,6 @@ async resetInstallationSettings() : Promise<Result<null, SettingsConfigurationEr
     else return { error: e  as any, status: "error" };
 }
 },
-/**
- * Set capacity, flush cache for shrink,
- * and modify config (in-memory and on disk)
- */
 async setCapacity(newCapacity: number) : Promise<Result<null, CacheError>> {
     try {
     return { data: await TAURI_INVOKE("set_capacity", { newCapacity }), status: "ok" };
@@ -842,12 +833,14 @@ async setCapacity(newCapacity: number) : Promise<Result<null, CacheError>> {
     else return { error: e  as any, status: "error" };
 }
 },
-/**
- * Start an executable using tauri::command
- * 
- * Uses ShellExecuteW to delegate to the Windows shell, which handles UAC
- * elevation automatically if the executable requires it.
- */
+async solveFuckingfastChallenge(links: string[]) : Promise<Result<DirectLink[], string>> {
+    try {
+    return { data: await TAURI_INVOKE("solve_fuckingfast_challenge", { links }), status: "ok" };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { error: e  as any, status: "error" };
+}
+},
 async startExecutable(path: string) : Promise<Result<null, string>> {
     try {
     return { data: await TAURI_INVOKE("start_executable", { path }), status: "ok" };
@@ -906,38 +899,40 @@ export type AttachType = { src: string | null; src_o: string | null; width: numb
 /**
  * https://aria2.github.io/manual/en/html/aria2c.html
  */
-export type Bittorrent = { 
+export type Bittorrent = {
 /**
  * Whether DHT is enabled for peer discovery.
  * Disabling this will reduce the ability to find peers in public swarms.
  */
-"enable-dht": boolean; 
+"enable-dht": boolean;
 /**
  * The port aria2 will listen on for incoming BitTorrent peer connections.
  * todo: Add randomization if port is blocked
  */
-"listen-port": number; 
+"listen-port": number;
 /**
  * The maximum number of peers to connect to for each torrent.
  */
-"max-peers": number; 
+"max-peers": number;
 /**
  * The upload/download ratio after which seeding should stop.
  * If `None`, no ratio limit is enforced (infinite seeding allowed).
  * IF `seed_time` and `seed_ratio` are set, seeding will ends when at least one of the conditions is satisfied.
  */
-"seed-ratio": number | null; 
+"seed-ratio": number | null;
 /**
  * The time (in minutes) to continue seeding after the download completes.
  * If `None`, no time limit is enforced (infinite seeding allowed).
  */
 "seed-time": number | null }
 export type CacheError = { LRU: string } | { Reqwest: string } | { Kanal: string } | { IO: string } | "CacheMissing" | "MimeGuess" | "ZeroCapacity"
-export type CacheSettings = { 
+export type CacheSettings = {
 /**
  * max image cache size, in bytes
  */
 cache_size?: number }
+export type CatalogStartupPhase = "starting" | "syncingSitemaps" | "updatingCatalog" | "buildingIndex" | "finished"
+export type CatalogStartupProgress = { phase: CatalogStartupPhase; searchError: string | null }
 export type Chat = { site_id: number; title: string; hash: string; identity: JsonValue | null; url: string; count_comment_all: number; count_comment_load: number; closed: boolean; format: number; root_id: number; fixed_comment: JsonValue | null }
 export type Comment = { id: number; text_template: string | null; data_create: string | null; user: User | null; raiting: Rating | null; attaches?: Attach[]; attaches_icons?: JsonValue[]; attaches_text: string | null; sort: JsonValue; edited: boolean | null; fixed: boolean | null; comment_type: number; answer_comment_root_id: number; answer_comment_count: number; answer_comment: AnswerComment | null }
 export type CommentData = { chat: Chat; comments: Comment[] }
@@ -958,34 +953,34 @@ export type DebridProvider = "torbox" | "realdebrid" | "alldebrid"
 export type DebridProviderInfo = { id: DebridProvider; name: string; description: string; website: string; color: string; is_implemented: boolean; supports_cache_check: boolean }
 export type DebridTorrentInfo = { id: string; name: string; size: number; hash: string; files: DebridFile[] }
 export type DebridTorrentStatus = { id: string; status: string; is_ready: boolean; progress: number; speed: number | null; seeders: number | null; name: string; size: number }
-export type DirectLink = { url: string; filename: string; 
+export type DirectLink = { url: string; filename: string;
 /**
  * size in bytes
  */
 size: number }
 export type DownloadSource = "Ddl" | "Torrent"
 export type DownloadState = "active" | "paused" | "waiting" | "error" | "complete" | "installing" | "removed"
-export type DownloadedGame = { 
+export type DownloadedGame = {
 /**
  * Stable identity used by launch profiles and external integrations.
  */
-game_id: string; title: string; img: string; 
+game_id: string; title: string; img: string;
 /**
  * Game details: genres/tags, companies, languages, original size, repack size
  */
-details: string; 
+details: string;
 /**
  * Repack features section
  */
-features: string; 
+features: string;
 /**
  * Game description (the actual game info)
  */
-description: string; 
+description: string;
 /**
  * Gameplay features extracted from description
  */
-gameplay_features: string; 
+gameplay_features: string;
 /**
  * Included DLCs section
  */
@@ -1002,44 +997,44 @@ export type ExtractError = { Io: string } | { Unrar: string } | { InstallationEr
 export type File = { index: number; path: string; length: number; completedLength: number; selected: boolean; uris: Uri[] }
 export type FileAllocation = "Auto" | "Falloc" | "Prealloc" | "None"
 export type FileInfo = { file_name: string; length: number; file_index: number }
-export type FileStatus = { gid: string | null; status: DownloadState; total_length: number; completed_length: number; download_speed: number; upload_speed: number; files: File[]; info_hash: string | null }
+export type FileStatus = { gid: string | null; status: DownloadState; total_length: number; completed_length: number; download_speed: number; upload_speed: number; files: File[]; info_hash: string | null; error_code: string | null; error_message: string | null }
 /**
  * 2. Aria2 RPC block
- * 
+ *
  */
 export type FitLauncherConfigAria2 = { port: number; token: string | null; start_daemon: boolean; file_allocation: FileAllocation }
 export type FitLauncherConfigV2 = { general: General; cache: CacheSettings; limits: TransferLimits; network: Connection; bittorrent: Bittorrent; rpc: FitLauncherConfigAria2 }
 export type FitLauncherDnsConfig = { system_conf: boolean; protocol: string; primary: string | null; secondary: string | null }
 /**
  * Game data extracted from FitGirl Repacks pages.
- * 
+ *
  * This unified struct is used for all game contexts:
  * - Newly added games
  * - Popular games
  * - Recently updated games
  * - Discovery carousel games (uses secondary_images field)
  */
-export type Game = { title: string; img: string; 
+export type Game = { title: string; img: string;
 /**
  * Game details: genres/tags, companies, languages, original size, repack size
  */
-details: string; 
+details: string;
 /**
  * Repack features section
  */
-features: string; 
+features: string;
 /**
  * Game description (the actual game info)
  */
-description: string; 
+description: string;
 /**
  * Gameplay features extracted from description
  */
-gameplay_features: string; 
+gameplay_features: string;
 /**
  * Included DLCs section
  */
-included_dlcs: string; magnetlink: string; href: string; tag: string; 
+included_dlcs: string; magnetlink: string; href: string; tag: string;
 /**
  * Secondary images for discovery view (empty for non-discovery games)
  */
@@ -1050,8 +1045,34 @@ export type General = { download_dir: string; concurrent_downloads?: number; fol
 export type GlobalStat = { downloadSpeed: number; uploadSpeed: number; numActive: number; numWaiting: number; numStopped: number; numStoppedTotal: number }
 export type InstallationError = { IOError: string } | "AdminModeError"
 export type InstallationInfo = { output_folder: string; download_folder: string; file_list: string[] }
-export type InstallationSettings = { auto_clean: boolean; auto_install: boolean; two_gb_limit: boolean; auto_add_to_steam?: boolean; runtime_directory?: string | null }
-export type Job = { id: string; metadata: JobMetadata; game: Game; job_path: string; source: DownloadSource; gids: string[]; ddl: DdlJob | null; torrent: TorrentJob | null; state: DownloadState; status: AggregatedStatus | null }
+export type InstallationSettings = { auto_clean: boolean; auto_install: boolean; two_gb_limit: boolean; auto_add_to_steam?: boolean; runtime_directory?: string | null;
+/**
+ * Optional root directory for installed games. Setup installers receive
+ * a per-game subdirectory under this root.
+ */
+game_install_directory?: string | null;
+/**
+ * Runtime kind used for new game installs and launches when no per-game
+ * runtime override exists.
+ */
+default_runtime?: string | null;
+/**
+ * Executable path for `default_runtime`.
+ */
+default_runtime_path?: string | null }
+/**
+ * Optional runtime selected for the installer associated with this download.
+ * Strings are used deliberately at this boundary so the download manager can
+ * persist the selection without depending on the runtime launcher crate's
+ * process-specific types.
+ */
+export type InstallerRuntimeOverride = { kind: string; executable_path: string }
+export type Job = { id: string; metadata: JobMetadata; game: Game; job_path: string; source: DownloadSource; gids: string[]; ddl: DdlJob | null; torrent: TorrentJob | null; state: DownloadState; status: AggregatedStatus | null;
+/**
+ * Runtime to use when this completed download is handed to the setup
+ * installer. `None` means resolve the global default at install time.
+ */
+installer_runtime?: InstallerRuntimeOverride | null }
 export type JobMetadata = { game_title: string; target_path: string; created_at: string; updated_at: string }
 export type JsonValue = null | boolean | number | string | JsonValue[] | Partial<{ [key in string]: JsonValue }>
 export type LaunchProfile = { game_id?: string | null; executable_path: string; working_directory: string | null; arguments: string[]; runtime: RuntimeKind; runtime_path: string | null; prefix_path: string | null; environment: ([string, string])[]; gamescope?: boolean; mangohud?: boolean; gamemode?: boolean }
@@ -1059,6 +1080,7 @@ export type LaunchSession = { pid: number; game_id: string | null; executable_pa
 export type LegacyDownloadedGame = { torrentExternInfo: TorrentExternInfo; torrentIdx: string; torrentOutputFolder: string; torrentDownloadFolder: string; torrentFileList: string[]; checkboxesList: boolean; executableInfo: ExecutableInfo }
 export type LinuxToolInstallation = { id: string; name: string; executable_path: string; available: boolean; validation_message: string | null }
 export type ManagedShortcut = { game_id: string; desktop_path: string; title: string; steam_app_id?: number | null; backend?: string; needs_repair?: boolean }
+export type ProtonRelease = { repository: string; version: string; date: string; download_url: string; archive_name: string; release_notes_url: string; download_size: number; installed: boolean; has_update: boolean; install_path: string | null; managed: boolean }
 export type QueueStatus = { queue: string[]; active: string | null }
 export type Rating = { id: number; val: number; user_val: number }
 export type RunningProcess = { pid: number; started_at: string; executable_path: string }
@@ -1077,19 +1099,19 @@ export type TorrentJob = { torrent_bytes: number[]; file_indices: number[]; torr
 /**
  * In bytes/sec – `None` means unlimited
  */
-export type TransferLimits = { 
+export type TransferLimits = {
 /**
  * In bytes/sec – `None` means unlimited
  */
-"max-overall-download": number | null; 
+"max-overall-download": number | null;
 /**
  * In bytes/sec – `None` means unlimited
  */
-"max-overall-upload": number | null; 
+"max-overall-upload": number | null;
 /**
  * In bytes/sec – `None` means unlimited
  */
-"max-download": number | null; 
+"max-download": number | null;
 /**
  * In bytes/sec – `None` means unlimited
  */

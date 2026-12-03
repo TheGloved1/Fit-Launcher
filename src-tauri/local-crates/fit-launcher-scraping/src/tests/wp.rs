@@ -54,7 +54,7 @@ fn curl_lib_baseline() {
     }
 
     let elapsed = now.elapsed();
-    let mut info = easy;
+    let info = easy;
 
     println!("status: {}", info.response_code().unwrap());
     println!("body len: {}", body_len);

@@ -8,6 +8,7 @@ import { LibraryApi } from "../../../api/library/api";
 import { ChevronDown, Trash2, X, ChevronRight } from "lucide-solid";
 import createBasicChoicePopup from "../../../Pop-Ups/Basic-Choice-PopUp/Basic-Choice-PopUp";
 import { gameRouteId } from "../../../helpers/gameRoute";
+import { navigateToGame } from "../../../services/gameNavigation";
 
 const api = new LibraryApi();
 
@@ -38,9 +39,12 @@ export default function CollectionList(props: CollectionListProps) {
     async function handleGameClick(gameTitle: string, filePath: string, gameHref: string) {
         if (!clicked() && props.collectionName === "games_to_download") {
             setClicked(true);
-        const uuid = gameRouteId(gameHref);
-            navigate(`/game/${uuid}?href=${encodeURIComponent(gameHref)}`, {
-                state: { gameHref, gameTitle, filePath }
+            const uuid = gameRouteId(gameHref);
+            const path = `/game/${uuid}?href=${encodeURIComponent(gameHref)}`;
+            navigateToGame("library-collection", path, () => {
+                navigate(path, {
+                    state: { gameHref, gameTitle, filePath }
+                });
             });
         }
     }

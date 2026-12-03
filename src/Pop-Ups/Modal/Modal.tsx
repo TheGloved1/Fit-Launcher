@@ -35,9 +35,8 @@ export function Modal<T extends unknown[]>(props: ModalPopupProps<T>) {
         }
     };
 
-    if (!isOpen()) return null;
-
     return (
+        <Show when={isOpen()}>
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
             <div class={`relative bg-popup-background rounded-xl shadow-2xl border border-secondary-20 max-h-[96vh] no-scrollbar overflow-y-auto max-w-${props.maxWidth ? props.maxWidth : "md"} w-fit mx-4 transition-all duration-300 transform`}>
                 {/* Close Button */}
@@ -99,6 +98,7 @@ export function Modal<T extends unknown[]>(props: ModalPopupProps<T>) {
                 </div>
             </div>
         </div>
+        </Show>
     );
 }
 

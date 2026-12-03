@@ -128,6 +128,59 @@ fn normalize_games(mut games: Vec<DownloadedGame>) -> Vec<DownloadedGame> {
     games
 }
 
+fn apply_default_runtime(game: &mut DownloadedGame) -> Result<(), String> {
+    // A non-Native profile is an explicit per-game choice. Only replace the
+    // placeholder profile produced for a newly registered game.
+    if game.launch_profile.runtime != RuntimeKind::Native
+        || game.launch_profile.runtime_path.is_some()
+    {
+        return Ok(());
+    }
+
+    let settings = fit_launcher_config::commands::get_installation_settings();
+    let configured_kind = settings
+        .default_runtime
+        .as_deref()
+        .map(str::trim)
+        .filter(|kind| !kind.is_empty() && *kind != "Native");
+    let Some(kind) = configured_kind else {
+        return Ok(());
+    };
+
+    let runtime = match kind {
+        "Wine" => RuntimeKind::Wine,
+        "Proton" => RuntimeKind::Proton,
+        "Umu" => RuntimeKind::Umu,
+        "Custom" => RuntimeKind::Custom,
+        unsupported => return Err(format!("Unsupported default runtime: {unsupported}")),
+    };
+    let runtime_path = settings
+        .default_runtime_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| {
+            format!("Default {kind} runtime has no executable path; choose it again in Settings")
+        })?;
+    if !runtime_path.is_file() {
+        return Err(format!(
+            "Configured default runtime was not found: {}",
+            runtime_path.display()
+        ));
+    }
+
+    let prefix_path = fit_launcher_runtime::default_prefix_path(&game.game_id)
+        .ok_or_else(|| "Unable to determine the default runtime prefix path".to_string())?;
+    fit_launcher_runtime::initialize_prefix(&prefix_path)
+        .map_err(|error| format!("Unable to initialize runtime prefix: {error}"))?;
+
+    game.launch_profile.runtime = runtime;
+    game.launch_profile.runtime_path = Some(runtime_path.to_string_lossy().into_owned());
+    game.launch_profile.prefix_path = Some(prefix_path.to_string_lossy().into_owned());
+    Ok(())
+}
+
 #[tauri::command]
 #[specta]
 pub async fn get_collection_list() -> Vec<GameCollection> {
@@ -215,6 +268,8 @@ pub async fn add_downloaded_game(mut game: DownloadedGame) -> Result<String, Str
             ..Default::default()
         };
     }
+
+    apply_default_runtime(&mut game)?;
 
     let game_id = game.game_id.clone();
     games.push(game);
@@ -450,7 +505,7 @@ pub async fn create_collection(
 /// Finds the most likely game executable in a folder.
 /// Excludes common non-game executables like installers, uninstallers, and tools.
 /// Returns the path to the best candidate executable, or None if not found.
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn find_game_executable(folder_path: String) -> Option<String> {
     let folder = PathBuf::from(&folder_path);

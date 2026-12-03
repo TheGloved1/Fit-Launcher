@@ -11,16 +11,12 @@ const DownloadList: Component<{
 }> = (props) => {
     return (
         <div class="grid grid-cols-1 gap-5">
-            <For each={props.items()}>
+            <For each={props.items()} keyed={(job) => job.id}>
                 {(job) => {
-                    const jobAccessor: Accessor<Job> = () => {
-                        return props.items().find((j) => j.id === job.id)!;
-                    };
-
                     return (
                         <div class="bg-popup/80 backdrop-blur-sm rounded-2xl border border-secondary-20/50 hover:border-accent/50 transition-all hover:shadow-xl hover:shadow-accent/10 overflow-hidden">
                             <DownloadItem
-                                item={jobAccessor}
+                                item={job}
                                 refreshDownloads={props.refreshDownloads}
                             />
                         </div>

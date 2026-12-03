@@ -5,6 +5,7 @@ import { Search, X, Sparkles, Loader2 } from "lucide-solid";
 import { commands } from "../../../../bindings";
 import { listen } from "@tauri-apps/api/event";
 import { gameRouteId } from "../../../../helpers/gameRoute";
+import { navigateToGame } from "../../../../services/gameNavigation";
 
 interface SearchbarProps {
   isTopBar?: boolean;
@@ -32,6 +33,8 @@ export default function Searchbar(props: SearchbarProps) {
   const [isFocused, setIsFocused] = createSignal(false);
   const [highlightedIndex, setHighlightedIndex] = createSignal(-1);
   let debounceTimer: number | undefined;
+  let queryVersion = 0;
+  let disposed = false;
   let readyUnlisten: (() => void) | undefined;
   let errorUnlisten: (() => void) | undefined;
 
@@ -43,22 +46,46 @@ export default function Searchbar(props: SearchbarProps) {
       filterResults(urlParameter);
     }
 
-    // Listen for index rebuild events to clear any cached errors
-    readyUnlisten = await listen("search-index-ready", () => {
+    let receivedSearchStatus = false;
+    const unlistenReady = await listen("search-index-ready", () => {
+      receivedSearchStatus = true;
       setIndexError(null);
+      if (searchTerm().trim()) void filterResults(searchTerm());
     });
+    if (disposed) {
+      unlistenReady();
+      return;
+    }
+    readyUnlisten = unlistenReady;
 
-    errorUnlisten = await listen<string>("search-index-error", (event) => {
-      setIndexError(event.payload || "Search index error");
+    const unlistenError = await listen<string>("search-index-error", (event) => {
+      receivedSearchStatus = true;
+      if (searchResults().length === 0) {
+        setIndexError(event.payload || "Search index error");
+      }
     });
+    if (disposed) {
+      unlistenError();
+      return;
+    }
+    errorUnlisten = unlistenError;
+
+    try {
+      const { searchError } = await commands.catalogStartupProgress();
+      if (!disposed && !receivedSearchStatus && searchError && searchResults().length === 0) {
+        setIndexError(searchError);
+      }
+    } catch (err) {
+      console.error("Could not read catalog startup status:", err);
+    }
   });
 
   onCleanup(() => {
+    disposed = true;
+    queryVersion += 1;
     readyUnlisten?.();
     errorUnlisten?.();
-    if (debounceTimer !== undefined) {
-      clearTimeout(debounceTimer);
-    }
+    clearTimeout(debounceTimer);
   });
 
   function getUrlParameter(name: string): string {
@@ -68,6 +95,8 @@ export default function Searchbar(props: SearchbarProps) {
   }
 
   function clearSearch() {
+    queryVersion += 1;
+    setIndexLoading(false);
     setSearchTerm("");
     setSearchResults([]);
     setClicked(false);
@@ -87,31 +116,33 @@ export default function Searchbar(props: SearchbarProps) {
       return;
     }
 
+    const version = ++queryVersion;
     setIndexLoading(true);
     try {
       const result = await commands.querySearchIndex(query);
+      if (version !== queryVersion) return;
       if (result.status === "ok") {
         setSearchResults(result.data);
         setIndexError(null);
       } else {
         console.error("Search query failed:", result.error);
         setSearchResults([]);
-        // Only show error if it's not a "database not found" (index still building)
-        if (!String(result.error).includes("not found")) {
-          setIndexError("Search failed");
-        }
+        setIndexError((previous) => previous ?? "The search index could not be read.");
       }
     } catch (err) {
+      if (version !== queryVersion) return;
       console.error("Search error:", err);
       setSearchResults([]);
+      setIndexError((previous) => previous ?? "The search index could not be read.");
     } finally {
-      setIndexLoading(false);
+      if (version === queryVersion) setIndexLoading(false);
     }
   }
 
   function handleInputChange(event: Event) {
     const target = event.target as HTMLInputElement;
     const value = target.value;
+    queryVersion += 1;
     setSearchTerm(value);
 
     // Clear previous debounce timer
@@ -136,8 +167,11 @@ export default function Searchbar(props: SearchbarProps) {
 
       if (isTopBar && navigate) {
         const uuid = gameRouteId(entry.href);
-        navigate(`/game/${uuid}?href=${encodeURIComponent(entry.href)}`, {
-          state: { gameHref: entry.href, gameTitle: entry.title, filePath: "" }
+        const path = `/game/${uuid}?href=${encodeURIComponent(entry.href)}`;
+        navigateToGame("topbar-search", path, () => {
+          navigate(path, {
+            state: { gameHref: entry.href, gameTitle: entry.title, filePath: "" }
+          });
         });
         clearSearch();
       } else if (!isTopBar && setSearchValue) {
@@ -247,7 +281,7 @@ export default function Searchbar(props: SearchbarProps) {
 
       {/* Error Message */}
       <Show when={indexError() !== null && !indexLoading()}>
-        <div class="absolute z-80 mt-2 w-full bg-red-500/10 border border-red-500/30 rounded-xl p-3 text-sm text-red-400">
+        <div role="status" class="absolute z-80 mt-2 w-full bg-popup-background border border-red-500/30 rounded-xl p-3 text-sm text-red-400">
           Search index unavailable: {indexError()}
         </div>
       </Show>

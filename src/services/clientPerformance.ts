@@ -10,6 +10,7 @@ type PerformanceWithMemory = Performance & {
 };
 
 let monitorStarted = false;
+const WARNING_SUMMARY_INTERVAL_MS = 15_000;
 
 /**
  * Records low-volume renderer diagnostics in the native session log. This is
@@ -24,6 +25,16 @@ export function startClientPerformanceLogging(): () => void {
   const startedAt = performance.now();
   let lastTick = startedAt;
   let lastHeartbeat = startedAt;
+  let lastAnimationFrame = startedAt;
+  let lagWindowStarted = startedAt;
+  let lagCount = 0;
+  let maxLagMs = 0;
+  let frameWindowStarted = startedAt;
+  let frameGapCount = 0;
+  let maxFrameGapMs = 0;
+  let longTaskWindowStarted = startedAt;
+  let longTaskCount = 0;
+  let maxLongTaskMs = 0;
 
   logDebug("client-performance", "monitor started", {
     userAgent: navigator.userAgent,
@@ -51,12 +62,62 @@ export function startClientPerformanceLogging(): () => void {
     }
 
     if (eventLoopLagMs >= 100) {
-      logWarning("client-performance", "event loop lag detected", details);
-    } else if (now - lastHeartbeat >= 10_000) {
+      lagCount += 1;
+      maxLagMs = Math.max(maxLagMs, eventLoopLagMs);
+    }
+    if (now - lagWindowStarted >= WARNING_SUMMARY_INTERVAL_MS) {
+      if (lagCount > 0) {
+        logWarning("client-performance", "event loop lag summary", {
+          ...details,
+          maxLagMs,
+          occurrences: lagCount,
+          windowMs: Math.round(now - lagWindowStarted),
+        });
+      }
+      lagWindowStarted = now;
+      lagCount = 0;
+      maxLagMs = 0;
+    }
+
+    if (now - lastHeartbeat >= 10_000) {
       lastHeartbeat = now;
       logDebug("client-performance", "heartbeat", details);
     }
   }, 1000);
+
+  let animationFrame = 0;
+  const observeFrame = (now: number) => {
+    const frameGapMs = Math.max(0, Math.round(now - lastAnimationFrame));
+    lastAnimationFrame = now;
+
+    if (document.visibilityState === "visible" && frameGapMs >= 100) {
+      frameGapCount += 1;
+      maxFrameGapMs = Math.max(maxFrameGapMs, frameGapMs);
+    }
+    if (now - frameWindowStarted >= WARNING_SUMMARY_INTERVAL_MS) {
+      if (frameGapCount > 0) {
+        logWarning("client-performance", "animation frame gap summary", {
+          imageQueue: getImageQueueStats(),
+          maxFrameGapMs,
+          occurrences: frameGapCount,
+          path: `${location.pathname}${location.search}`,
+          uptimeMs: Math.round(now - startedAt),
+          windowMs: Math.round(now - frameWindowStarted),
+        });
+      }
+      frameWindowStarted = now;
+      frameGapCount = 0;
+      maxFrameGapMs = 0;
+    }
+
+    animationFrame = requestAnimationFrame(observeFrame);
+  };
+  animationFrame = requestAnimationFrame(observeFrame);
+
+  const resetFrameClock = () => {
+    lastAnimationFrame = performance.now();
+  };
+  document.addEventListener("visibilitychange", resetFrameClock);
 
   let longTaskObserver: PerformanceObserver | undefined;
   if ("PerformanceObserver" in window) {
@@ -65,11 +126,22 @@ export function startClientPerformanceLogging(): () => void {
         const entries = list.getEntries();
         const longest = entries.reduce((max, entry) => Math.max(max, entry.duration), 0);
         if (longest >= 50) {
-          logWarning("client-performance", "long task detected", {
-            count: entries.length,
-            imageQueue: getImageQueueStats(),
-            longestMs: Math.round(longest),
-          });
+          longTaskCount += entries.length;
+          maxLongTaskMs = Math.max(maxLongTaskMs, longest);
+        }
+        const now = performance.now();
+        if (now - longTaskWindowStarted >= WARNING_SUMMARY_INTERVAL_MS) {
+          if (longTaskCount > 0) {
+            logWarning("client-performance", "long task summary", {
+              count: longTaskCount,
+              imageQueue: getImageQueueStats(),
+              longestMs: Math.round(maxLongTaskMs),
+              windowMs: Math.round(now - longTaskWindowStarted),
+            });
+          }
+          longTaskWindowStarted = now;
+          longTaskCount = 0;
+          maxLongTaskMs = 0;
         }
       });
       longTaskObserver.observe({ buffered: true, type: "longtask" });
@@ -80,6 +152,8 @@ export function startClientPerformanceLogging(): () => void {
 
   return () => {
     window.clearInterval(timer);
+    cancelAnimationFrame(animationFrame);
+    document.removeEventListener("visibilitychange", resetFrameClock);
     longTaskObserver?.disconnect();
     monitorStarted = false;
     logDebug("client-performance", "monitor stopped");

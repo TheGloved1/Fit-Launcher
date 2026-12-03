@@ -7,6 +7,7 @@ import { LibraryApi } from '../../../api/library/api';
 import { useToast } from '../../../components/Notifications/Notifications';
 import LazyImage from '../../../components/LazyImage/LazyImage';
 import { parseGameSize, formatBytesToSize } from '../../../helpers/gameFilters';
+import { navigateToGame } from '../../../services/gameNavigation';
 
 const library = new LibraryApi();
 
@@ -18,7 +19,8 @@ interface DiscoveryRowProps {
 export default function DiscoveryRow(props: DiscoveryRowProps) {
     const navigate = useNavigate();
     const { notify } = useToast();
-    const [isFavorite, setIsFavorite] = createSignal(props.isFavorite);
+    // Solid 2 writable-derived signal: defer the prop read to a tracked scope.
+    const [isFavorite, setIsFavorite] = createSignal(() => props.isFavorite);
 
     const repackSize = createMemo(() => {
         const bytes = parseGameSize(props.game.details || '', 'repack');
@@ -44,7 +46,10 @@ export default function DiscoveryRow(props: DiscoveryRowProps) {
 
     const handleGoToGame = () => {
         const uuid = gameRouteId(props.game.href);
-        navigate(`/game/${uuid}?href=${encodeURIComponent(props.game.href)}`, { state: { gameHref: props.game.href, gameTitle: props.game.title } });
+        const path = `/game/${uuid}?href=${encodeURIComponent(props.game.href)}`;
+        navigateToGame("discovery-row", path, () => {
+            navigate(path, { state: { gameHref: props.game.href, gameTitle: props.game.title } });
+        });
     };
 
 

@@ -24,9 +24,8 @@ async function fetchDiscoveryData() {
     libraryInst.getGamesToDownload()
   ]);
 
-  const res = await gameCacheInst.getDiscoveryGames();
-  if (res.status === "ok") {
-    console.log("Games", res.data.length)
+  if (resultGame.status === "ok") {
+    console.log("Games", resultGame.data.length)
   }
   const toDownloadLater = new Set(downloadLaterList.map(g => g.title));
 
@@ -47,10 +46,14 @@ export default function DiscoveryPage() {
 
   onSettled(() => {
     let unlisten: UnlistenFn | undefined;
+    let disposed = false;
     listen('discovery-ready', () => {
       gameCacheInst.clearCache('discovery');
       refetch();
-    }).then(fn => { unlisten = fn; });
+    }).then(fn => {
+      if (disposed) fn();
+      else unlisten = fn;
+    });
 
     // OS animation preference for scroll
     const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -61,7 +64,11 @@ export default function DiscoveryPage() {
 
     // Solid 2 forbids registering onCleanup from inside onSettled. Returning
     // the cleanup keeps it owned by this component without halting reactivity.
-    return () => { unlisten?.(); mediaQuery.removeEventListener('change', mediaQueryScrollListener); };
+    return () => {
+      disposed = true;
+      unlisten?.();
+      mediaQuery.removeEventListener('change', mediaQueryScrollListener);
+    };
   });
 
   // Derived state
@@ -113,11 +120,11 @@ export default function DiscoveryPage() {
       {/* Games Grid */}
       <div class="relative flex flex-col bg-linear-to-br from-background to-background-70 w-full grow overflow-y-auto no-scrollbar">
         <div class="flex flex-col gap-6 p-4 md:p-6 lg:p-8 max-w-480 mx-auto w-full">
-          <For each={paginatedGames()}>
+          <For each={paginatedGames()} keyed={(game) => game.href}>
             {(game) => (
               <LazyDiscoveryRow
-                game={game}
-                isFavorite={toDownloadLater().has(game.title)}
+                game={game()}
+                isFavorite={toDownloadLater().has(game().title)}
               />
             )}
           </For>

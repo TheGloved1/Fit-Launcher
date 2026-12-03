@@ -48,11 +48,18 @@ export function GamehubProvider(props: { children: JSX.Element }) {
 
   onSettled(() => {
     let unlisten: (() => void) | undefined;
+    let disposed = false;
     listen('backend-ready', () => {
       cache.clearCache();
       refetch();
-    }).then((fn) => { unlisten = fn; });
-    return () => unlisten?.();
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
   });
 
   // Accessors for each category

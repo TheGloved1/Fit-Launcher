@@ -1,11 +1,13 @@
 use fit_launcher_torrent::functions::TorrentSession;
 use std::sync::Arc;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, async_runtime::spawn};
 use tracing::info;
 
 pub fn shutdown_hook(app_handle: AppHandle) {
     let app_handle_clone = app_handle.clone();
-    tokio::spawn(async move {
+    // `setup` runs on Tauri's synchronous GTK event-loop thread, not inside a
+    // Tokio runtime. Always schedule lifecycle work through Tauri's runtime.
+    spawn(async move {
         let _ = tokio::signal::ctrl_c().await;
         info!("Ctrl-C received: shutting down TorrentSession...");
         if let Some(session) = app_handle_clone.try_state::<Arc<TorrentSession>>() {

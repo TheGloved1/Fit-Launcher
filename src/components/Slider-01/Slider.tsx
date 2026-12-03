@@ -5,6 +5,7 @@ import { CircleArrowLeft, CircleArrowRight, MoveRight } from 'lucide-solid';
 import { SliderProps } from '../../types/components/types';
 import LazyImage from '../LazyImage/LazyImage';
 import { gameRouteId } from '../../helpers/gameRoute';
+import { navigateToGame } from '../../services/gameNavigation';
 
 const Slider = (props: SliderProps): JSX.Element => {
     const navigate = useNavigate();
@@ -16,8 +17,11 @@ const Slider = (props: SliderProps): JSX.Element => {
         if (!clicked()) {
             setClicked(true);
             const uuid = gameRouteId(gameHref);
-            navigate(`/game/${uuid}?href=${encodeURIComponent(gameHref)}`, {
-                state: { gameHref, gameTitle, filePath }
+            const path = `/game/${uuid}?href=${encodeURIComponent(gameHref)}`;
+            navigateToGame("game-slider", path, () => {
+                navigate(path, {
+                    state: { gameHref, gameTitle, filePath }
+                });
             });
         }
     };

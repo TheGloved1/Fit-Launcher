@@ -1,4 +1,4 @@
-import { Switch, Match, Show, createEffect, createMemo, createRenderEffect } from "solid-js";
+import { Switch, Match, Show, createEffect, createMemo, createRenderEffect, onCleanup, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createResource } from "../../lib/solidCompat";
 import { useLocation } from "@solidjs/router";
@@ -17,6 +17,7 @@ import { GlobalSettingsApi } from "../../api/settings/api";
 import { showError } from "../../helpers/error";
 import createChoiceCheckboxPopup from "../../Pop-Ups/Choice-Checkbox-PopUp/Choice-Checkbox-PopUp";
 import { logDebug } from "../../helpers/debug";
+import { markGameNavigation } from "../../services/gameNavigation";
 
 const GridCard = (props: { children: JSX.Element; class?: string }) => (
     <div class={`flex flex-col ${props.class ?? ""}`}>
@@ -39,7 +40,10 @@ const DownloadGameUUIDPage = () => {
             href: gameHref(),
             hasRouteState: Boolean(location.state?.gameHref),
         }),
-        (route) => logDebug("game-detail-page", "detail route mounted", route),
+        (route) => {
+            logDebug("game-detail-page", "detail route mounted", route);
+            markGameNavigation("details component mounted", route);
+        },
     );
 
     const game = useGameResource(gameHref);
@@ -51,11 +55,38 @@ const DownloadGameUUIDPage = () => {
 
     const currentGame = () => downloadedGame() ?? game();
     let commentsPromptQueued = false;
+    let metadataPaintFrame: number | undefined;
+    let metadataPaintScheduled = false;
+
+    onSettled(() => {
+        let loadingPaintFrame = requestAnimationFrame(() => {
+            loadingPaintFrame = requestAnimationFrame(() => {
+                markGameNavigation("details loading paint");
+            });
+        });
+
+        return () => cancelAnimationFrame(loadingPaintFrame);
+    });
 
     createRenderEffect(
         () => ({ href: gameHref(), loading: game.loading(), hasGame: Boolean(game()), error: game.error() }),
-        (state) => logDebug("game-detail-page", "render state changed", state),
+        (state) => {
+            logDebug("game-detail-page", "render state changed", state);
+            if (state.hasGame && !metadataPaintScheduled) {
+                metadataPaintScheduled = true;
+                markGameNavigation("metadata committed");
+                metadataPaintFrame = requestAnimationFrame(() => {
+                    metadataPaintFrame = requestAnimationFrame(() => {
+                        markGameNavigation("details first paint");
+                    });
+                });
+            }
+        },
     );
+
+    onCleanup(() => {
+        if (metadataPaintFrame !== undefined) cancelAnimationFrame(metadataPaintFrame);
+    });
 
     const [allowComments, { refetch: getAllowCommentsSetting }] = createResource(async () => {
         if (!localStorage.getItem(COMMENTS_POPUP_SHOWN_KEY)) return false;

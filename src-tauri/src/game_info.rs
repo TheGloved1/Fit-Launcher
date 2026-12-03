@@ -20,7 +20,7 @@ fn dir_size(path: impl Into<PathBuf>) -> io::Result<u64> {
     dir_size(fs::read_dir(path.into())?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[specta]
 pub fn executable_info_discovery(
     path_to_exe: String,
