@@ -8,7 +8,7 @@ env:
   ASSET_NAME: FitLauncher
 
 jobs:
-  build:
+  quality:
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -17,7 +17,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -37,8 +37,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
-            src-tauri -> src-tauri/target
-          shared-key: linux-release
+            src-tauri -> target
+          shared-key: linux-quality
           cache-all-crates: true
 
       - name: Install Linux dependencies
@@ -77,9 +77,6 @@ jobs:
       - name: Sync version to Rust and Tauri
         run: bun run sync-version
 
-      - name: Build frontend
-        run: bun run build
-
       - name: Typecheck frontend
         run: bun run typecheck
 
@@ -97,6 +94,75 @@ jobs:
 
       - name: Test Rust workspace
         run: cargo test --manifest-path src-tauri/Cargo.toml --workspace
+
+  build:
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Cache Bun dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies and build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src-tauri -> target
+          shared-key: linux-release
+          cache-all-crates: true
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            aria2 \
+            desktop-file-utils \
+            libarchive-tools \
+            libappindicator3-dev \
+            librsvg2-dev \
+            libwebkit2gtk-4.1-dev \
+            libxdo-dev \
+            patchelf \
+            rpm
+
+      - name: Verify tag matches package.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            tag_version="${GITHUB_REF_NAME#v}"
+            package_version="$(bun -e "console.log(require('./package.json').version)")"
+            [[ "$tag_version" == "$package_version" ]] || {
+              echo "Tag version ($tag_version) does not match package.json ($package_version)"
+              exit 1
+            }
+            echo "Version OK: $package_version"
+          else
+            echo "Manual dispatch from ${GITHUB_REF_NAME}; skipping tag check"
+          fi
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Sync version to Rust and Tauri
+        run: bun run sync-version
 
       - name: Build Linux bundles
         run: bun tauri build --config src-tauri/tauri.linux.conf.json --bundles deb appimage rpm
@@ -137,7 +203,7 @@ jobs:
             src-tauri/target/release/bundle/rpm/*.rpm
 
   release:
-    needs: build
+    needs: [quality, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -146,7 +212,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Download Linux bundles
         uses: actions/download-artifact@v4
