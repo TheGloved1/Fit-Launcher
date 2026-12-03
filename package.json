@@ -1,6 +1,6 @@
 {
   "name": "fit-launcher",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "",
   "type": "module",
   "packageManager": "bun@1.4.5",
