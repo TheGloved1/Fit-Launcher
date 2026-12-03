@@ -33,7 +33,7 @@
   },
   "productName": "Fit Launcher",
   "mainBinaryName": "Fit Launcher",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "identifier": "fitlauncher",
   "plugins": {
     "deep-link": {

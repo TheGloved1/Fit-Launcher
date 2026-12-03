@@ -1,3 +1,10 @@
+# [0.2.3] - 2026-12-03
+
+## Changed
+
+- parallelize Linux release workflow
+
+
 # [0.2.2] - 2026-12-03
 
 ## Added
